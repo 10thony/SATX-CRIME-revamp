@@ -1,0 +1,388 @@
+========================================
+ SATX-DATA INSIGHTS REDESIGN TRACKER
+ PORTFOLIO-ORIENTED STYLE RUN FOR /6-/10
+========================================
+
+RECENT (Route `/8` Brutalist Bulletin — Apr 2026)
+- Crime File (trending types) moved to the top row beside the hero (replaces the former red Refresh Memo column).
+- Refresh Memo (Live + last fetch) moved into the hero kicker where the route label used to be.
+- Hero strip chips relabeled: incidents / day, crime rate, daily arrests, clearance. Selecting a chip shows a compact horizontal “post-it” metric strip (label + value + optional trend); the default hero headline and body copy were removed. Clicking the active chip clears the post-it. The standalone four-metric row was removed to avoid duplication.
+- If trending data is missing, the Crime File column still renders with a short placeholder.
+
+STATUS: COMPLETE
+CURRENT: ALL FIVE ROUTES IMPLEMENTED AND BROWSER-VERIFIED
+
+========================================
+MASTER STYLE CHECKLIST
+========================================
+[x] Bold aesthetic direction chosen before coding
+[x] Unique palette that does not overlap any previous route
+[x] Unique layout and composition that does not repeat any previous route
+[x] Unique typography pairing not already used
+[x] Distinct texture / atmosphere treatment
+[x] Distinct motion / reveal language
+[x] Insights data still renders correctly
+[x] Chart.js theme matches the page system
+[x] Responsive behavior considered in each template
+[x] Browser-verified after implementation
+[x] Tracker updated with used colors, fonts, layout, and motifs
+
+========================================
+EXISTING STYLE INVENTORY TO AVOID COPYING
+========================================
+Base `/`: corporate blue analytics cards, standard dashboard grid, conventional chart blocks
+`/1`: Midnight noir editorial, black/orange/gold, cinematic single-column sections
+`/2`: Desert sand bento, warm cream/terra/sage, asymmetric 12-column card field
+`/3`: Neon synthwave grid, violet/pink/cyan, glowing horizontal bands
+`/4`: Route exists but template missing
+`/5`: Route exists but template missing
+
+========================================
+USED COLORS / THEMES / FORMATS
+========================================
+Already occupied before this run:
+- Corporate blue: `#2c3e50 #3498db #e74c3c #9b59b6 #27ae60 #f1c40f`
+- Noir: `#0a0a0a #141414 #1a1a1a #FF4500 #D4AF37`
+- Desert editorial: `#FAF3E0 #E8DCC8 #CC5A36 #87A878 #3E2723`
+- Neon retro-future: `#0D0221 #150533 #1A0A3E #FF2E63 #08F7FE #9D00FF`
+
+Explicitly avoided in the new run:
+- Repeating dark noir orange/gold framing
+- Repeating sand + terracotta + sage warmth
+- Repeating neon pink/cyan/purple synthwave
+- Repeating the standard dashboard card grid
+- Repeating single-column film editorial
+- Repeating asymmetric bento dashboard card field
+- Repeating horizontal glowing band composition
+
+========================================
+NEW FIVE DESIGN DIRECTIONS
+========================================
+`/6` Signal Swiss
+- Aesthetic: Swiss editorial poster / blueprint modernism
+- Palette: `#f6f3ea #1d4ed8 #c7f464 #111827 #dbe4ff`
+- Fonts: `Bebas Neue + IBM Plex Sans`
+- Layout: sticky left rail + asym right poster board + modular stat ribbons
+- Signature: overscaled labels, hard rules, offset blocks, poster numerics
+
+`/7` Deco Observatory
+- Aesthetic: art deco luxury dashboard
+- Palette: `#062c30 #d4b06a #f7f0dd #6b1f33 #0f1419`
+- Fonts: `Cinzel Decorative + Manrope`
+- Layout: centered symmetry with arch hero, framed panels, stepped metric pedestals
+- Signature: arches, gold linework, medallion score display, ceremonial spacing
+
+`/8` Brutalist Bulletin
+- Aesthetic: print-room brutalism / pinned newsroom sheet
+- Palette: `#f4efe6 #111111 #d72638 #b8b1a7 #ffd23f`
+- Fonts: `Archivo Black + Newsreader`
+- Layout: collage board with rotated stamps, uneven stacks, clipped note blocks
+- Signature: loud borders, tape marks, utility labels, newspaper density
+
+`/9` Aurora Glass
+- Aesthetic: atmospheric glassmorphism / premium SaaS nightscape
+- Palette: `#07111f #0f766e #b8fff1 #7dd3fc #d9f4ff #94a3b8`
+- Fonts: `Sora + Public Sans`
+- Layout: floating layered hero cluster + translucent card islands + orbital side stats
+- Signature: blur, soft glows, aurora gradients, depth stacking
+
+`/10` Studio Memphis
+- Aesthetic: playful portfolio studio / editorial toybox
+- Palette: `#ffe27a #f95738 #1d4ed8 #8de0b8 #fff1e6 #5b2a86`
+- Fonts: `Bricolage Grotesque + Azeret Mono`
+- Layout: modular cutout studio board with giant rounded shapes and diagonal sectional breaks
+- Signature: playful chips, geometric blobs, color-block framing, upbeat contrast
+
+========================================
+IMPLEMENTATION ORDER
+========================================
+[DONE] `/6` Signal Swiss
+[DONE] `/7` Deco Observatory
+[DONE] `/8` Brutalist Bulletin
+[DONE] `/9` Aurora Glass
+[DONE] `/10` Studio Memphis
+
+========================================
+IMPLEMENTATION LOG
+========================================
+Completed:
+- Added Flask routes `/6` `/7` `/8` `/9` `/10`
+- Implemented `/6` and browser-verified it
+- Implemented `/7`, browser-verified it, and fixed CSP font loading centrally
+- Implemented `/8` and browser-verified it
+- Implemented `/9`, browser-verified it, and tightened hero copy after review
+- Implemented `/10`, fixed a Jinja block error, and browser-verified it
+
+Shared support changes:
+- Updated CSP in `security.py` to allow Google Fonts stylesheets and font files used by the new designs
+
+Used by `/6`:
+- Colors: `#f6f3ea #1d4ed8 #c7f464 #111827 #dbe4ff`
+- Fonts: `Bebas Neue + IBM Plex Sans`
+- Layout: sticky left rail + right poster board + metric ribbon strip
+- Texture / format: Swiss poster rules, large numeric headlines, hard-outline panels
+
+Used by `/7`:
+- Colors: `#062c30 #d4b06a #f7f0dd #6b1f33 #0f1419`
+- Fonts: `Cinzel Decorative + Manrope`
+- Layout: centered symmetry + arch hero + stepped metric pedestals
+- Texture / format: gilded linework, medallion framing, ceremonial spacing
+
+Used by `/8`:
+- Colors: `#f4efe6 #111111 #d72638 #b8b1a7 #ffd23f`
+- Fonts: `Archivo Black + Newsreader`
+- Layout: clipped collage board + rotated sheets + uneven grid pile
+- Texture / format: tape strips, stamped labels, print-room density
+
+Used by `/9`:
+- Colors: `#07111f #0f766e #b8fff1 #7dd3fc #d9f4ff #94a3b8`
+- Fonts: `Sora + Public Sans`
+- Layout: floating glass hero cluster + orbital side module + translucent islands
+- Texture / format: blur, atmospheric glow, soft grid overlay, depth stacking
+
+Used by `/10`:
+- Colors: `#ffe27a #f95738 #1d4ed8 #8de0b8 #fff1e6 #5b2a86`
+- Fonts: `Bricolage Grotesque + Azeret Mono`
+- Layout: rounded modular studio board + diagonal hero split + playful utility cards
+- Texture / format: color chips, soft blobs, thick borders, upbeat studio energy
+========================================
+ SATX-DATA INSIGHTS REDESIGN TRACKER
+ PORTFOLIO-ORIENTED STYLE RUN FOR /6-/10
+========================================
+
+STATUS: IN PROGRESS
+CURRENT: /9 COMPLETE, IMPLEMENT /10 NEXT
+
+========================================
+MASTER STYLE CHECKLIST
+========================================
+[ ] Bold aesthetic direction chosen before coding
+[ ] Unique palette that does not overlap any previous route
+[ ] Unique layout and composition that does not repeat any previous route
+[ ] Unique typography pairing not already used
+[ ] Distinct texture / atmosphere treatment
+[ ] Distinct motion / reveal language
+[ ] Insights data still renders correctly
+[ ] Chart.js theme matches the page system
+[ ] Responsive behavior checked
+[ ] Browser-verified after implementation
+[ ] Tracker updated with used colors, fonts, layout, and motifs
+
+========================================
+EXISTING STYLE INVENTORY TO AVOID COPYING
+========================================
+Base `/`: corporate blue analytics cards, standard dashboard grid, conventional chart blocks
+`/1`: Midnight noir editorial, black/orange/gold, cinematic single-column sections
+`/2`: Desert sand bento, warm cream/terra/sage, asymmetric 12-column card field
+`/3`: Neon synthwave grid, violet/pink/cyan, glowing horizontal bands
+`/4`: Route exists but template missing
+`/5`: Route exists but template missing
+
+========================================
+USED COLORS / THEMES / FORMATS
+========================================
+Already occupied:
+- Corporate blue: `#2c3e50 #3498db #e74c3c #9b59b6 #27ae60 #f1c40f`
+- Noir: `#0a0a0a #141414 #1a1a1a #FF4500 #D4AF37`
+- Desert editorial: `#FAF3E0 #E8DCC8 #CC5A36 #87A878 #3E2723`
+- Neon retro-future: `#0D0221 #150533 #1A0A3E #FF2E63 #08F7FE #9D00FF`
+
+Do not reuse:
+- Black + orange noir
+- Sand + terracotta + sage
+- Pink/cyan/purple neon
+- Standard 4-card metrics + 2x2 chart dashboard
+- Single-column film editorial
+- Bento dashboard card field
+- Horizontal glowing band composition
+
+========================================
+NEW FIVE DESIGN DIRECTIONS
+========================================
+`/6` Signal Swiss
+- Aesthetic: Swiss editorial poster / blueprint modernism
+- Palette: chalk `#f6f3ea`, cobalt `#1d4ed8`, acid lime `#c7f464`, carbon `#111827`, mist `#dbe4ff`
+- Fonts: `Bebas Neue` + `IBM Plex Sans`
+- Layout: sticky left rail + asym right poster board + modular stat ribbons
+- Signature: overscaled labels, hard rules, offset blocks, poster numerics
+
+`/7` Deco Observatory
+- Aesthetic: art deco luxury dashboard
+- Palette: midnight green `#062c30`, antique gold `#d4b06a`, ivory `#f7f0dd`, merlot `#6b1f33`, lacquer `#0f1419`
+- Fonts: `Cinzel Decorative` + `Manrope`
+- Layout: centered symmetry with arch hero, framed panels, stepped metric pedestals
+- Signature: arches, gold linework, medallion score display, ceremonial spacing
+
+`/8` Brutalist Bulletin
+- Aesthetic: print-room brutalism / pinned newsroom sheet
+- Palette: paper `#f4efe6`, ink `#111111`, signal red `#d72638`, concrete `#b8b1a7`, safety yellow `#ffd23f`
+- Fonts: `Archivo Black` + `Newsreader`
+- Layout: collage board with rotated stamps, uneven stacks, clipped note blocks
+- Signature: loud borders, tape marks, utility labels, newspaper density
+
+`/9` Aurora Glass
+- Aesthetic: atmospheric glassmorphism / premium SaaS nightscape
+- Palette: abyss `#07111f`, teal `#0f766e`, ice `#b8fff1`, glacier `#7dd3fc`, frost `#d9f4ff`, steel `#94a3b8`
+- Fonts: `Sora` + `Public Sans`
+- Layout: floating layered hero cluster + translucent card islands + orbital side stats
+- Signature: blur, soft glows, aurora gradients, depth stacking
+
+`/10` Studio Memphis
+- Aesthetic: playful portfolio studio / editorial toybox
+- Palette: butter `#ffe27a`, tomato `#f95738`, ultramarine `#1d4ed8`, mint `#8de0b8`, peach `#fff1e6`, plum `#5b2a86`
+- Fonts: `Bricolage Grotesque` + `Azeret Mono`
+- Layout: modular cutout studio board with giant rounded shapes and diagonal sectional breaks
+- Signature: playful CTA-like chips, geometric blobs, color-block framing, upbeat contrast
+
+========================================
+IMPLEMENTATION ORDER
+========================================
+[DONE]    `/6` Signal Swiss
+[DONE]    `/7` Deco Observatory
+[DONE]    `/8` Brutalist Bulletin
+[DONE]    `/9` Aurora Glass
+[QUEUED]  `/10` Studio Memphis
+
+========================================
+IMPLEMENTATION LOG
+========================================
+Completed:
+- Added Flask routes `/6` `/7` `/8` `/9` `/10`
+- Implemented `/6` Signal Swiss
+- Browser-verified `/6` and refined chart/readability details
+- Implemented `/7` Deco Observatory
+- Browser-verified `/7` and fixed CSP font loading centrally
+- Implemented `/8` Brutalist Bulletin
+- Browser-verified `/8`
+- Implemented `/9` Aurora Glass
+- Browser-verified `/9` and tightened hero copy
+
+Used by `/6`:
+- Colors: `#f6f3ea #1d4ed8 #c7f464 #111827 #dbe4ff`
+- Fonts: `Bebas Neue + IBM Plex Sans`
+- Layout: sticky left rail + right poster board + metric ribbon strip
+- Texture / format: Swiss poster rules, large numeric headlines, hard-outline panels
+
+Used by `/7`:
+- Colors: `#062c30 #d4b06a #f7f0dd #6b1f33 #0f1419`
+- Fonts: `Cinzel Decorative + Manrope`
+- Layout: centered symmetry + arch hero + stepped metric pedestals
+- Texture / format: gilded linework, medallion framing, ceremonial spacing
+
+Used by `/8`:
+- Colors: `#f4efe6 #111111 #d72638 #b8b1a7 #ffd23f`
+- Fonts: `Archivo Black + Newsreader`
+- Layout: clipped collage board + rotated sheets + uneven grid pile
+- Texture / format: tape strips, stamped labels, print-room density
+
+Used by `/9`:
+- Colors: `#07111f #0f766e #b8fff1 #7dd3fc #d9f4ff #94a3b8`
+- Fonts: `Sora + Public Sans`
+- Layout: floating glass hero cluster + orbital side module + translucent islands
+- Texture / format: blur, atmospheric glow, soft grid overlay, depth stacking
+
+Pending:
+- Create `/10`
+- Browser-verify each remaining route sequentially
+========================================
+  SATX-Data Insights Dashboard Redesign
+  5 Unique UI Style Variants
+========================================
+
+STATUS: COMPLETE
+ALL 5 STYLES IMPLEMENTED AND VERIFIED
+
+========================================
+STYLE CHECKLIST (Applied to Each Style)
+========================================
+[ ] Unique color palette (no reuse across styles)
+[ ] Unique layout/composition pattern
+[ ] Unique typography pairing (Google Fonts)
+[ ] Unique aesthetic direction/tone
+[ ] Chart.js integration working
+[ ] All data variables rendered correctly
+[ ] Responsive design considered
+[ ] No generic AI aesthetics (no Inter, Roboto, purple gradients)
+[ ] Bold, intentional design choices
+[ ] Cohesive visual system within the style
+
+========================================
+USED COLORS (to avoid reuse)
+========================================
+Original Dashboard: #2c3e50, #3498db, #e74c3c, #9b59b6, #27ae60, #f1c40f, #e67e22 (blue gradient corporate)
+
+Style 1 (Midnight Noir):     DONE — #0a0a0a, #141414, #1a1a1a, #FF4500, #D4AF37, #6b6b6b
+Style 2 (Desert Sand):       DONE — #FAF3E0, #E8DCC8, #CC5A36, #87A878, #3E2723, #8B7D6B
+Style 3 (Neon Grid):         DONE — #0D0221, #150533, #1A0A3E, #FF2E63, #08F7FE, #9D00FF
+Style 4 (Clean Paper):       DONE — #FFFFFF, #FAFAFA, #1A1A1A, #E63946, #F1F1F1, #999999, #2A9D8F
+Style 5 (Forest Canopy):     DONE — #FFF8E7, #1B2D1B, #2ECC40, #B87333, #4A6741, #6B8E5A
+
+========================================
+USED FONTS (to avoid reuse)
+========================================
+Original: System fonts (Segoe UI, Roboto, etc.)
+
+Style 1: Playfair Display + JetBrains Mono
+Style 2: Cormorant Garamond + Source Code Pro
+Style 3: Orbitron + Fira Code
+Style 4: Libre Baskerville + DM Sans
+Style 5: Marcellus + Nunito Sans
+
+========================================
+USED LAYOUTS (to avoid reuse)
+========================================
+Original: Standard card grid (4-col metrics, 2-col charts grid)
+
+Style 1: Single-column cinematic vertical scroll, full-width sections, horizontal metric row
+Style 2: 12-col asymmetric bento grid, varied card spans (3/4/5/7/8), overlapping rows
+Style 3: Full-width horizontal bands, 2x2 chart grid, centered hero, 4-col metric strip
+Style 4: Two-column editorial (sidebar metrics + main table), 2x2 chart pairs, masthead nav
+Style 5: 3-col masonry grid with tall/wide card variants, organic rounded hero banner, leaf dividers
+
+========================================
+5 DESIGN CONCEPTS
+========================================
+
+1. MIDNIGHT NOIR (Route: /1)
+   - Aesthetic: Dark brutalist editorial / film noir
+   - Colors: Blacks (#0a0a0a, #111), blood orange (#FF4500), gold (#D4AF37), cool gray (#2A2A2A)
+   - Fonts: Playfair Display (display) + JetBrains Mono (data/body)
+   - Layout: Single-column cinematic vertical scroll, full-width sections, oversized type
+   - Key: High contrast, dramatic, typographic hierarchy, minimal borders
+
+2. DESERT SAND (Route: /2)
+   - Aesthetic: Organic Southwest warmth
+   - Colors: Sand (#E8DCC8), terracotta (#CC5A36), sage (#87A878), deep brown (#3E2723), cream (#FAF3E0)
+   - Fonts: Cormorant Garamond (display) + Source Code Pro (data/body)
+   - Layout: Asymmetric bento grid with overlapping cards, staggered offsets
+   - Key: Earthy warmth, organic shapes, grain texture, rounded corners
+
+3. NEON GRID (Route: /3)
+   - Aesthetic: Retro-futuristic synthwave / cyberpunk
+   - Colors: Deep navy (#0D0221), hot pink (#FF2E63), electric cyan (#08F7FE), neon purple (#9D00FF)
+   - Fonts: Orbitron (display) + Fira Code (data/body)
+   - Layout: Horizontal band sections with glowing borders, CSS grid with neon accents
+   - Key: Neon glow effects, scanlines, CRT texture, animated borders
+
+4. CLEAN PAPER (Route: /4)
+   - Aesthetic: Swiss editorial minimalism / magazine layout
+   - Colors: White (#FFFFFF), matte black (#1A1A1A), signal red (#E63946), light gray (#F1F1F1)
+   - Fonts: Libre Baskerville (display) + DM Sans (body/data)
+   - Layout: Left-aligned columnar with extreme whitespace, magazine grid breaking
+   - Key: Precision, strong type hierarchy, generous negative space, rule lines
+
+5. FOREST CANOPY (Route: /5)
+   - Aesthetic: Lush nature maximalist / botanical luxury
+   - Colors: Forest (#1B2D1B), emerald (#2ECC40), cream (#FFF8E7), copper (#B87333), moss (#4A6741)
+   - Fonts: Marcellus (display) + Nunito Sans (data/body)
+   - Layout: Masonry-style with varied card sizes, organic rounded containers
+   - Key: Layered depth, heavy shadows, organic shapes, botanical feel
+
+========================================
+IMPLEMENTATION ORDER
+========================================
+[DONE]    Style 1 - Midnight Noir
+[DONE]    Style 2 - Desert Sand
+[DONE]    Style 3 - Neon Grid
+[DONE]    Style 4 - Clean Paper
+[DONE]    Style 5 - Forest Canopy

@@ -1,0 +1,909 @@
+{% extends "base.html" %}
+
+{% block title %}SATX Insights - Brutalist Bulletin{% endblock %}
+
+{% block extra_head %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,700&display=swap" rel="stylesheet">
+<style>
+    :root {
+        --bulletin-paper: #f4efe6;
+        --bulletin-ink: #111111;
+        --bulletin-red: #d72638;
+        --bulletin-concrete: #b8b1a7;
+        --bulletin-yellow: #ffd23f;
+        --bulletin-white: #fffaf2;
+    }
+
+    body {
+        background:
+            linear-gradient(180deg, rgba(255, 210, 63, 0.16), transparent 18%),
+            var(--bulletin-paper) !important;
+        color: var(--bulletin-ink);
+        font-family: 'Newsreader', serif !important;
+    }
+
+    .navbar,
+    footer {
+        display: none !important;
+    }
+
+    .bulletin-page {
+        max-width: 1440px;
+        margin: 0 auto;
+        padding: 22px 18px 80px;
+    }
+
+    .bulletin-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 16px;
+        margin-bottom: 18px;
+    }
+
+    .bulletin-brand {
+        text-decoration: none;
+        color: var(--bulletin-ink);
+    }
+
+    .bulletin-brand strong {
+        display: block;
+        font-family: 'Archivo Black', sans-serif;
+        font-size: 1.15rem;
+        letter-spacing: 0.04em;
+    }
+
+    .bulletin-brand span {
+        font-size: 0.8rem;
+        text-transform: uppercase;
+        letter-spacing: 0.16em;
+    }
+
+    .bulletin-styles {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+    }
+
+    .bulletin-styles a {
+        text-decoration: none;
+        color: var(--bulletin-ink);
+        border: 2px solid var(--bulletin-ink);
+        padding: 8px 12px;
+        font-family: 'Archivo Black', sans-serif;
+        font-size: 0.82rem;
+        letter-spacing: 0.08em;
+        background: var(--bulletin-white);
+        box-shadow: 4px 4px 0 var(--bulletin-ink);
+    }
+
+    .bulletin-styles a.active {
+        background: var(--bulletin-red);
+        color: var(--bulletin-white);
+    }
+
+    .bulletin-grid {
+        display: grid;
+        grid-template-columns: repeat(12, minmax(0, 1fr));
+        gap: 18px;
+    }
+
+    .bulletin-card {
+        position: relative;
+        background: var(--bulletin-white);
+        border: 3px solid var(--bulletin-ink);
+        box-shadow: 10px 10px 0 rgba(17, 17, 17, 0.14);
+        padding: 20px;
+        overflow: hidden;
+    }
+
+    .bulletin-card::before {
+        content: '';
+        position: absolute;
+        top: -10px;
+        left: 26px;
+        width: 70px;
+        height: 18px;
+        background: rgba(184, 177, 167, 0.65);
+        transform: rotate(-6deg);
+    }
+
+    .bulletin-card.ink {
+        background: var(--bulletin-ink);
+        color: var(--bulletin-white);
+    }
+
+    .bulletin-card.red {
+        background: var(--bulletin-red);
+        color: var(--bulletin-white);
+    }
+
+    .bulletin-card.yellow {
+        background: var(--bulletin-yellow);
+    }
+
+    .bulletin-card.gray {
+        background: #e2ddd4;
+    }
+
+    .span-12 { grid-column: span 12; }
+    .span-8 { grid-column: span 8; }
+    .span-7 { grid-column: span 7; }
+    .span-6 { grid-column: span 6; }
+    .span-5 { grid-column: span 5; }
+    .span-4 { grid-column: span 4; }
+    .span-3 { grid-column: span 3; }
+
+    .tilt-left { transform: rotate(-1.2deg); }
+    .tilt-right { transform: rotate(1.2deg); }
+    .tilt-soft { transform: rotate(0.5deg); }
+
+    .bulletin-kicker {
+        display: inline-block;
+        padding: 6px 10px;
+        border: 2px solid currentColor;
+        font-family: 'Archivo Black', sans-serif;
+        font-size: 0.72rem;
+        text-transform: uppercase;
+        letter-spacing: 0.12em;
+        margin-bottom: 14px;
+    }
+
+    .bulletin-kicker--memo {
+        display: block;
+        max-width: 420px;
+        padding: 12px 14px;
+        background: rgba(255, 250, 242, 0.92);
+    }
+
+    .bulletin-kicker--memo .bulletin-memo-label {
+        display: block;
+        font-size: 0.72rem;
+        margin-bottom: 6px;
+    }
+
+    .bulletin-kicker--memo .bulletin-memo-live {
+        font-family: 'Archivo Black', sans-serif;
+        font-size: 1.35rem;
+        line-height: 1;
+        text-transform: uppercase;
+        margin-bottom: 8px;
+    }
+
+    .bulletin-kicker--memo .bulletin-memo-note {
+        font-size: 0.88rem;
+        text-transform: none;
+        letter-spacing: 0.02em;
+        line-height: 1.45;
+        font-family: 'Newsreader', serif;
+    }
+
+    .bulletin-title-stage {
+        min-height: 0;
+        margin-bottom: 14px;
+    }
+
+    .bulletin-title-panel {
+        margin: 0;
+    }
+
+    /* Horizontal post-it metric strip */
+    .bulletin-metric-embed.bulletin-postit {
+        position: relative;
+        display: inline-flex;
+        flex-direction: column;
+        align-items: stretch;
+        width: fit-content;
+        max-width: 100%;
+        padding: 16px 22px 18px;
+        padding-top: 20px;
+        border: 3px solid var(--bulletin-ink);
+        box-shadow:
+            6px 6px 0 rgba(17, 17, 17, 0.16),
+            3px 4px 12px rgba(17, 17, 17, 0.08);
+    }
+
+    .bulletin-postit-tape {
+        position: absolute;
+        top: -7px;
+        left: 50%;
+        transform: translateX(-50%) rotate(-2deg);
+        width: 64px;
+        height: 16px;
+        background: rgba(184, 177, 167, 0.78);
+        border: 1px solid rgba(17, 17, 17, 0.12);
+        pointer-events: none;
+    }
+
+    .bulletin-postit-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 8px 22px;
+        row-gap: 6px;
+    }
+
+    .bulletin-metric-embed.bulletin-postit .bulletin-label {
+        margin: 0;
+        white-space: nowrap;
+    }
+
+    .bulletin-metric-embed.bulletin-postit .bulletin-value {
+        margin: 0;
+        font-size: clamp(2rem, 4.2vw, 3.1rem);
+        line-height: 1;
+    }
+
+    .bulletin-postit-trend {
+        font-family: 'Archivo Black', sans-serif;
+        font-size: 0.95rem;
+        letter-spacing: 0.06em;
+        white-space: nowrap;
+    }
+
+    .bulletin-metric-embed--yellow {
+        background: var(--bulletin-yellow);
+        transform: rotate(-1deg);
+    }
+
+    .bulletin-metric-embed--ink {
+        background: var(--bulletin-ink);
+        color: var(--bulletin-white);
+        transform: rotate(1.1deg);
+    }
+
+    .bulletin-metric-embed--ink .bulletin-label {
+        color: var(--bulletin-white);
+    }
+
+    .bulletin-metric-embed--gray {
+        background: #e2ddd4;
+        transform: rotate(-0.6deg);
+    }
+
+    .bulletin-metric-embed--soft {
+        background: var(--bulletin-white);
+        transform: rotate(0.85deg);
+    }
+
+    .bulletin-stamp {
+        position: absolute;
+        top: 24px;
+        right: 24px;
+        border: 3px dashed currentColor;
+        padding: 12px 14px;
+        font-family: 'Archivo Black', sans-serif;
+        font-size: 0.78rem;
+        text-transform: uppercase;
+        transform: rotate(6deg);
+        text-align: center;
+    }
+
+    .bulletin-label {
+        font-family: 'Archivo Black', sans-serif;
+        font-size: 0.78rem;
+        text-transform: uppercase;
+        letter-spacing: 0.12em;
+        margin-bottom: 12px;
+    }
+
+    .bulletin-value {
+        font-family: 'Archivo Black', sans-serif;
+        font-size: 3rem;
+        line-height: 0.92;
+        margin-bottom: 10px;
+        text-transform: uppercase;
+    }
+
+    .bulletin-note {
+        font-size: 0.96rem;
+        line-height: 1.6;
+    }
+
+    .bulletin-strip {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 18px;
+    }
+
+    .bulletin-chip {
+        padding: 10px 14px;
+        border: 2px solid var(--bulletin-ink);
+        font-family: 'Archivo Black', sans-serif;
+        font-size: 0.75rem;
+        text-transform: uppercase;
+        background: var(--bulletin-yellow);
+        cursor: pointer;
+        text-align: left;
+    }
+
+    .bulletin-chip:focus-visible {
+        outline: 3px solid var(--bulletin-ink);
+        outline-offset: 2px;
+    }
+
+    .bulletin-chip.is-active {
+        background: var(--bulletin-red);
+        color: var(--bulletin-white);
+        border-color: var(--bulletin-ink);
+    }
+
+    .bulletin-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: start;
+        gap: 16px;
+        margin-bottom: 16px;
+    }
+
+    .bulletin-head h2 {
+        margin: 0;
+        font-family: 'Archivo Black', sans-serif;
+        font-size: 1.5rem;
+        line-height: 1;
+        text-transform: uppercase;
+    }
+
+    .bulletin-head span {
+        font-size: 0.82rem;
+        text-transform: uppercase;
+        letter-spacing: 0.12em;
+    }
+
+    .bulletin-table,
+    .bulletin-data-table {
+        width: 100%;
+        border-collapse: collapse;
+    }
+
+    .bulletin-table th,
+    .bulletin-table td,
+    .bulletin-data-table th,
+    .bulletin-data-table td {
+        padding: 12px 10px;
+        border-bottom: 2px dashed rgba(17, 17, 17, 0.2);
+        text-align: left;
+    }
+
+    .bulletin-table th,
+    .bulletin-data-table th {
+        font-family: 'Archivo Black', sans-serif;
+        font-size: 0.72rem;
+        text-transform: uppercase;
+        letter-spacing: 0.12em;
+    }
+
+    .bulletin-table td strong,
+    .bulletin-data-table td strong {
+        font-family: 'Archivo Black', sans-serif;
+        font-size: 1rem;
+    }
+
+    .bulletin-stat-stack {
+        display: grid;
+        gap: 14px;
+    }
+
+    .bulletin-stat {
+        display: flex;
+        justify-content: space-between;
+        gap: 16px;
+        align-items: baseline;
+        padding-bottom: 12px;
+        border-bottom: 2px dashed rgba(17, 17, 17, 0.2);
+    }
+
+    .bulletin-stat:last-child {
+        border-bottom: 0;
+    }
+
+    .bulletin-stat strong {
+        font-family: 'Archivo Black', sans-serif;
+        font-size: 1.6rem;
+    }
+
+    .bulletin-findings {
+        display: grid;
+        gap: 12px;
+    }
+
+    .bulletin-finding {
+        padding: 12px 14px;
+        border-left: 8px solid var(--bulletin-red);
+        background: rgba(255, 255, 255, 0.55);
+        line-height: 1.6;
+    }
+
+    .bulletin-chart-card canvas {
+        padding-top: 6px;
+    }
+
+    .bulletin-chart-empty {
+        font-size: 0.94rem;
+        line-height: 1.7;
+    }
+
+    .bulletin-up { color: var(--bulletin-red); font-family: 'Archivo Black', sans-serif; }
+    .bulletin-down { color: #166534; font-family: 'Archivo Black', sans-serif; }
+
+    @media (max-width: 980px) {
+        .bulletin-grid {
+            grid-template-columns: 1fr;
+        }
+
+        .span-12,
+        .span-8,
+        .span-7,
+        .span-6,
+        .span-5,
+        .span-4,
+        .span-3 {
+            grid-column: span 1;
+        }
+
+        .tilt-left,
+        .tilt-right,
+        .tilt-soft {
+            transform: none;
+        }
+
+        .bulletin-stamp {
+            position: static;
+            display: inline-block;
+            margin-bottom: 12px;
+        }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="bulletin-page">
+    <div class="bulletin-top">
+        <a href="/" class="bulletin-brand">
+            <strong>Data Bulletin Room</strong>
+            <span>Client-facing proofs, project cuts, and signal snapshots</span>
+        </a>
+        <nav class="bulletin-styles">
+            <a href="/6">06</a>
+            <a href="/7">07</a>
+            <a href="/8" class="active">08</a>
+            <a href="/9">09</a>
+            <a href="/10">10</a>
+        </nav>
+    </div>
+
+    <div class="bulletin-grid">
+        <section class="bulletin-card span-8 tilt-left">
+            <div class="bulletin-kicker bulletin-kicker--memo">
+                <span class="bulletin-memo-label">Refresh Memo</span>
+                <span class="bulletin-memo-live">Live</span>
+                <div class="bulletin-memo-note">
+                    {% if last_fetch and last_fetch.fetch_date_formatted %}
+                    Last dataset update: {{ last_fetch.fetch_date_formatted }}
+                    {% else %}
+                    Waiting on refresh metadata.
+                    {% endif %}
+                </div>
+            </div>
+            <div class="bulletin-stamp">Filed<br>{{ current_date }}</div>
+            <div class="bulletin-title-stage" id="bulletinTitleStage">
+                <div class="bulletin-title-panel bulletin-metric-embed bulletin-postit bulletin-metric-embed--yellow" id="bulletinPanelIncidents" data-bulletin-panel="incidents" hidden>
+                    <div class="bulletin-postit-tape" aria-hidden="true"></div>
+                    <div class="bulletin-postit-row">
+                        <span class="bulletin-label">Incidents / Day</span>
+                        <span class="bulletin-value">{{ "%.1f"|format(all_insights[30].total_incidents / 30) }}</span>
+                        {% if all_insights[30].crime_rate_trend is defined %}
+                        <span class="bulletin-postit-trend {% if all_insights[30].crime_rate_trend > 0 %}bulletin-up{% else %}bulletin-down{% endif %}">
+                            {% if all_insights[30].crime_rate_trend > 0 %}UP{% else %}DOWN{% endif %} {{ "%.1f"|format(all_insights[30].crime_rate_trend|abs) }}%
+                        </span>
+                        {% endif %}
+                    </div>
+                </div>
+                <div class="bulletin-title-panel bulletin-metric-embed bulletin-postit bulletin-metric-embed--ink" id="bulletinPanelCrimeRate" data-bulletin-panel="crime-rate" hidden>
+                    <div class="bulletin-postit-tape" aria-hidden="true"></div>
+                    <div class="bulletin-postit-row">
+                        <span class="bulletin-label">Crime Rate</span>
+                        <span class="bulletin-value">{{ "%.1f"|format(all_insights[30].daily_crime_rate) }}</span>
+                    </div>
+                </div>
+                <div class="bulletin-title-panel bulletin-metric-embed bulletin-postit bulletin-metric-embed--gray" id="bulletinPanelArrests" data-bulletin-panel="arrests" hidden>
+                    <div class="bulletin-postit-tape" aria-hidden="true"></div>
+                    <div class="bulletin-postit-row">
+                        <span class="bulletin-label">Daily Arrests</span>
+                        <span class="bulletin-value">{{ "%.0f"|format(all_insights[30].daily_arrest_rate) }}</span>
+                    </div>
+                </div>
+                <div class="bulletin-title-panel bulletin-metric-embed bulletin-postit bulletin-metric-embed--soft" id="bulletinPanelClearance" data-bulletin-panel="clearance" hidden>
+                    <div class="bulletin-postit-tape" aria-hidden="true"></div>
+                    <div class="bulletin-postit-row">
+                        <span class="bulletin-label">Clearance</span>
+                        <span class="bulletin-value">{{ "%.1f"|format(all_insights[30].arrest_rate) }}%</span>
+                    </div>
+                </div>
+            </div>
+            <div class="bulletin-strip" id="bulletinMetricStrip" role="tablist" aria-label="Hero metric focus">
+                <button type="button" class="bulletin-chip" role="tab" data-metric="incidents" id="bulletinTabIncidents" aria-selected="false" tabindex="0">incidents / day</button>
+                <button type="button" class="bulletin-chip" role="tab" data-metric="crime-rate" id="bulletinTabCrimeRate" aria-selected="false" tabindex="-1">crime rate</button>
+                <button type="button" class="bulletin-chip" role="tab" data-metric="arrests" id="bulletinTabArrests" aria-selected="false" tabindex="-1">daily arrests</button>
+                <button type="button" class="bulletin-chip" role="tab" data-metric="clearance" id="bulletinTabClearance" aria-selected="false" tabindex="-1">clearance</button>
+            </div>
+        </section>
+
+        {% if insights.trending_crimes %}
+        <section class="bulletin-card span-4 ink tilt-right">
+            <div class="bulletin-head">
+                <div>
+                    <h2>Crime File</h2>
+                    <span>Trending types</span>
+                </div>
+            </div>
+            <table class="bulletin-data-table">
+                <thead>
+                    {% if insights.trending_crimes[0].previous is not none %}
+                    <tr>
+                        <th>Type</th>
+                        <th>Now</th>
+                        <th>Change</th>
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <th>Type</th>
+                        <th>Count</th>
+                    </tr>
+                    {% endif %}
+                </thead>
+                <tbody>
+                    {% for crime in insights.trending_crimes %}
+                    <tr>
+                        <td>{{ crime.type }}</td>
+                        <td><strong>{{ crime.recent }}</strong></td>
+                        {% if insights.trending_crimes[0].previous is not none %}
+                        <td class="{% if crime.change and crime.change > 0 %}bulletin-up{% elif crime.change and crime.change < 0 %}bulletin-down{% endif %}">
+                            {% if crime.change %}
+                                {% if crime.change > 0 %}
+                                +{{ "%.0f"|format(crime.change) }}%
+                                {% elif crime.change < 0 %}
+                                -{{ "%.0f"|format(crime.change|abs) }}%
+                                {% else %}
+                                —
+                                {% endif %}
+                            {% else %}
+                            —
+                            {% endif %}
+                        </td>
+                        {% endif %}
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </section>
+        {% else %}
+        <section class="bulletin-card span-4 ink tilt-right">
+            <div class="bulletin-head">
+                <div>
+                    <h2>Crime File</h2>
+                    <span>Trending types</span>
+                </div>
+            </div>
+            <p class="bulletin-note">No trending crime types for this dataset window.</p>
+        </section>
+        {% endif %}
+
+        <section class="bulletin-card span-5 tilt-right">
+            <div class="bulletin-head">
+                <div>
+                    <h2>Period Sheet</h2>
+                    <span>30 / 60 / 90 day ledger</span>
+                </div>
+            </div>
+            <table class="bulletin-table">
+                <thead>
+                    <tr>
+                        <th>Metric</th>
+                        <th>30d</th>
+                        <th>60d</th>
+                        <th>90d</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>Incidents</td>
+                        <td><strong>{{ "%.1f"|format(all_insights[30].total_incidents / 30) }}</strong></td>
+                        <td><strong>{{ "%.1f"|format(all_insights[60].total_incidents / 60) }}</strong></td>
+                        <td><strong>{{ "%.1f"|format(all_insights[90].total_incidents / 90) }}</strong></td>
+                    </tr>
+                    <tr>
+                        <td>Crime rate</td>
+                        <td><strong>{{ "%.1f"|format(all_insights[30].daily_crime_rate) }}</strong></td>
+                        <td><strong>{{ "%.1f"|format(all_insights[60].daily_crime_rate) }}</strong></td>
+                        <td><strong>{{ "%.1f"|format(all_insights[90].daily_crime_rate) }}</strong></td>
+                    </tr>
+                    <tr>
+                        <td>Arrests</td>
+                        <td><strong>{{ "%.0f"|format(all_insights[30].daily_arrest_rate) }}</strong></td>
+                        <td><strong>{{ "%.0f"|format(all_insights[60].daily_arrest_rate) }}</strong></td>
+                        <td><strong>{{ "%.0f"|format(all_insights[90].daily_arrest_rate) }}</strong></td>
+                    </tr>
+                </tbody>
+            </table>
+        </section>
+
+        <section class="bulletin-card span-3 red tilt-left">
+            <div class="bulletin-head">
+                <div>
+                    <h2>CSI Sheet</h2>
+                    <span>Severity file</span>
+                </div>
+            </div>
+            <div class="bulletin-stat-stack">
+                <div class="bulletin-stat"><span>30 day CSI</span><strong>{{ "{:,.0f}".format(all_insights[30].safety_components.crime_severity_index) }}</strong></div>
+                <div class="bulletin-stat"><span>Violent CSI</span><strong>{{ "{:,.0f}".format(all_insights[30].safety_components.violent_csi) }}</strong></div>
+                <div class="bulletin-stat"><span>Property CSI</span><strong>{{ "{:,.0f}".format(all_insights[30].safety_components.property_csi) }}</strong></div>
+            </div>
+        </section>
+
+        <section class="bulletin-card span-4 yellow tilt-soft">
+            <div class="bulletin-head">
+                <div>
+                    <h2>Findings Clip</h2>
+                    <span>Selected notes</span>
+                </div>
+            </div>
+            <div class="bulletin-findings">
+                {% if insights.key_findings.improvements %}
+                    {% for finding in insights.key_findings.improvements[:2] %}
+                    <div class="bulletin-finding">{{ finding.text }}</div>
+                    {% endfor %}
+                {% endif %}
+                {% if insights.key_findings.concerns %}
+                    {% for finding in insights.key_findings.concerns[:2] %}
+                    <div class="bulletin-finding" style="border-left-color: var(--bulletin-ink);">{{ finding.text }}</div>
+                    {% endfor %}
+                {% endif %}
+            </div>
+        </section>
+
+        <section class="bulletin-card span-7 bulletin-chart-card tilt-left">
+            <div class="bulletin-head">
+                <div>
+                    <h2>Trend Strip</h2>
+                    <span>30 day crimes and arrests</span>
+                </div>
+            </div>
+            <canvas id="trendChart"></canvas>
+        </section>
+
+        <section class="bulletin-card span-5 bulletin-chart-card tilt-right">
+            <div class="bulletin-head">
+                <div>
+                    <h2>Area Pile</h2>
+                    <span>Service area stack</span>
+                </div>
+            </div>
+            <canvas id="areaChart"></canvas>
+        </section>
+
+        <section class="bulletin-card span-4 bulletin-chart-card tilt-left">
+            <div class="bulletin-head">
+                <div>
+                    <h2>Zip Flags</h2>
+                    <span>Risk rank</span>
+                </div>
+            </div>
+            <canvas id="zipChart"></canvas>
+        </section>
+
+        <section class="bulletin-card span-4 bulletin-chart-card gray tilt-soft">
+            <div class="bulletin-head">
+                <div>
+                    <h2>Hourly Pulse</h2>
+                    <span>Call volume by hour</span>
+                </div>
+            </div>
+            <canvas id="hourlyChart"></canvas>
+            <div id="hourlyEmpty" class="bulletin-chart-empty" hidden>The current dataset has no visible hourly call volume, so this clipped sheet stays as a placeholder note instead of drawing an empty chart.</div>
+        </section>
+    </div>
+</div>
+
+<script>
+    (function bulletinMetricTabs() {
+        const panels = {
+            incidents: document.getElementById('bulletinPanelIncidents'),
+            'crime-rate': document.getElementById('bulletinPanelCrimeRate'),
+            arrests: document.getElementById('bulletinPanelArrests'),
+            clearance: document.getElementById('bulletinPanelClearance')
+        };
+        const chips = document.querySelectorAll('#bulletinMetricStrip .bulletin-chip[data-metric]');
+        let activeMetric = null;
+
+        function showPanel(metric) {
+            activeMetric = metric === 'default' ? null : metric;
+            Object.entries(panels).forEach(([key, el]) => {
+                if (!el) return;
+                if (metric === 'default') {
+                    el.hidden = true;
+                } else {
+                    el.hidden = key !== metric;
+                }
+            });
+            chips.forEach((chip) => {
+                const m = chip.dataset.metric;
+                const on = metric !== 'default' && m === metric;
+                chip.classList.toggle('is-active', on);
+                chip.setAttribute('aria-selected', on ? 'true' : 'false');
+            });
+        }
+
+        chips.forEach((chip) => {
+            chip.addEventListener('click', () => {
+                const m = chip.dataset.metric;
+                if (activeMetric === m) {
+                    showPanel('default');
+                    return;
+                }
+                showPanel(m);
+            });
+        });
+    })();
+
+    const BULLETIN = {
+        ink: '#111111',
+        red: '#d72638',
+        yellow: '#ffd23f',
+        concrete: '#b8b1a7'
+    };
+
+    Chart.defaults.color = '#3d3a36';
+    Chart.defaults.borderColor = 'rgba(17, 17, 17, 0.16)';
+    Chart.defaults.font.family = "'Newsreader', serif";
+
+    function movingAvg(data, windowSize) {
+        return data.map((_, index) => {
+            const start = Math.max(0, index - Math.floor(windowSize / 2));
+            const end = Math.min(data.length, index + Math.floor(windowSize / 2) + 1);
+            const slice = data.slice(start, end);
+            return Math.round((slice.reduce((sum, value) => sum + value, 0) / slice.length) * 10) / 10;
+        });
+    }
+
+    const dailyLabels = {{ daily_labels_30 | tojson }};
+    const dailyCrimes = {{ daily_crimes_30 | tojson }};
+    const dailyArrests = {{ daily_arrests_30 | tojson }};
+
+    new Chart(document.getElementById('trendChart'), {
+        type: 'line',
+        data: {
+            labels: dailyLabels,
+            datasets: [{
+                label: 'Crimes',
+                data: dailyCrimes,
+                borderColor: 'rgba(215, 38, 56, 0.24)',
+                backgroundColor: 'transparent',
+                borderWidth: 1.4,
+                pointRadius: 1.2,
+                tension: 0
+            }, {
+                label: '7 Day Avg Crimes',
+                data: movingAvg(dailyCrimes, 7),
+                borderColor: BULLETIN.red,
+                backgroundColor: 'transparent',
+                borderWidth: 3,
+                pointRadius: 0,
+                tension: 0.28
+            }, {
+                label: 'Arrests',
+                data: dailyArrests,
+                borderColor: 'rgba(17, 17, 17, 0.25)',
+                backgroundColor: 'transparent',
+                borderWidth: 1.4,
+                pointRadius: 1.2,
+                tension: 0
+            }, {
+                label: '7 Day Avg Arrests',
+                data: movingAvg(dailyArrests, 7),
+                borderColor: BULLETIN.ink,
+                backgroundColor: 'transparent',
+                borderWidth: 3,
+                pointRadius: 0,
+                tension: 0.28
+            }]
+        },
+        options: {
+            responsive: true,
+            interaction: { mode: 'index', intersect: false },
+            plugins: { legend: { labels: { usePointStyle: true, padding: 16 } } },
+            scales: {
+                y: { beginAtZero: true },
+                x: { ticks: { autoSkip: true, maxTicksLimit: 10, maxRotation: 0 } }
+            }
+        }
+    });
+
+    new Chart(document.getElementById('areaChart'), {
+        type: 'bar',
+        data: {
+            labels: {{ area_labels | tojson }},
+            datasets: [{
+                label: 'Crimes',
+                data: {{ area_crimes | tojson }},
+                backgroundColor: 'rgba(215, 38, 56, 0.78)',
+                borderColor: BULLETIN.red,
+                borderWidth: 1
+            }, {
+                label: 'Arrests',
+                data: {{ area_arrests | tojson }},
+                backgroundColor: 'rgba(255, 210, 63, 0.78)',
+                borderColor: BULLETIN.ink,
+                borderWidth: 1
+            }]
+        },
+        options: {
+            responsive: true,
+            indexAxis: 'y',
+            scales: {
+                x: { stacked: true, beginAtZero: true },
+                y: { stacked: true, grid: { display: false } }
+            }
+        }
+    });
+
+    new Chart(document.getElementById('zipChart'), {
+        type: 'bar',
+        data: {
+            labels: {{ zip_labels | tojson }},
+            datasets: [{
+                label: 'Risk',
+                data: {{ zip_scores | tojson }},
+                backgroundColor: ['#d72638', '#ff5d4d', '#ffd23f', '#ffef9f', '#b8b1a7'],
+                borderColor: BULLETIN.ink,
+                borderWidth: 1
+            }]
+        },
+        options: {
+            responsive: true,
+            indexAxis: 'y',
+            plugins: { legend: { display: false } },
+            scales: {
+                x: { beginAtZero: true },
+                y: { grid: { display: false } }
+            }
+        }
+    });
+
+    const hourlyValues = {{ hourly_data | tojson }};
+    const hourlyCanvas = document.getElementById('hourlyChart');
+    const hourlyEmpty = document.getElementById('hourlyEmpty');
+
+    if (hourlyValues.some(value => value > 0)) {
+        new Chart(hourlyCanvas, {
+            type: 'bar',
+            data: {
+                labels: {{ hourly_labels | tojson }},
+                datasets: [{
+                    label: 'Call Volume',
+                    data: hourlyValues,
+                    backgroundColor: 'rgba(17, 17, 17, 0.84)',
+                    borderColor: BULLETIN.ink,
+                    borderWidth: 1
+                }]
+            },
+            options: {
+                responsive: true,
+                plugins: { legend: { display: false } },
+                scales: {
+                    y: { beginAtZero: true },
+                    x: { grid: { display: false }, ticks: { autoSkip: true, maxTicksLimit: 8, maxRotation: 0 } }
+                }
+            }
+        });
+    } else {
+        hourlyCanvas.hidden = true;
+        hourlyEmpty.hidden = false;
+    }
+</script>
+{% endblock %}
