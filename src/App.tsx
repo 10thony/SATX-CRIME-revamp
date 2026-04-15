@@ -897,7 +897,8 @@ function ConnectedHome() {
           </Button>
         ))}
       </div>
-      {ingestProgressPanel}
+      {/* Live ingest UI is omitted on Insights; panel + hooks stay in this file for other tabs / dev. */}
+      {page !== 'insights' ? ingestProgressPanel : null}
       {page === 'insights' && (
         <div className="grid gap-4">
           <DataTable headers={['Metric', 'Value']} rows={topKpi} />
