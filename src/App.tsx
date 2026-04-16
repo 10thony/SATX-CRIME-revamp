@@ -1,6 +1,8 @@
 import { useAction, useMutation, useQuery } from 'convex/react'
 import { api } from '../convex/_generated/api'
 import { Button } from '@/components/ui/button'
+import { BulletinSpinner } from '@/components/bulletin-spinner'
+import './App.css'
 import {
   ChartContainer,
   ChartLegend,
@@ -111,6 +113,14 @@ function getPaginationItems(currentPage: number, totalPages: number): Pagination
   ]
 }
 
+function formatStat(value: number, maximumFractionDigits = 1): string {
+  return new Intl.NumberFormat('en-US', { maximumFractionDigits }).format(value)
+}
+
+function formatPercent(value: number, maximumFractionDigits = 1): string {
+  return `${formatStat(value, maximumFractionDigits)}%`
+}
+
 function DataTable({
   headers,
   rows,
@@ -119,9 +129,9 @@ function DataTable({
   rows: Array<Array<string | number | null | undefined>>
 }) {
   return (
-    <div className="overflow-auto rounded border">
-      <table className="w-full text-sm">
-        <thead className="bg-muted/50">
+    <div className="table-shell overflow-auto">
+      <table className="bulletin-data-table w-full text-sm">
+        <thead>
           <tr>
             {headers.map((header) => (
               <th key={header} className="p-2 text-left font-medium">
@@ -219,6 +229,9 @@ const severityPalette = [
 function ConnectedHome() {
   const [page, setPage] = useState<Page>('insights')
   const [days, setDays] = useState<30 | 60 | 90>(30)
+  const [activeInsightMetric, setActiveInsightMetric] = useState<
+    'incidents' | 'crime-rate' | 'arrests' | 'clearance'
+  >('incidents')
   const [listPage, setListPage] = useState(1)
   const [isIngestPanelOpen, setIsIngestPanelOpen] = useState(false)
   const [crimeFetchYear, setCrimeFetchYear] = useState(new Date().getUTCFullYear())
@@ -625,6 +638,122 @@ function ConnectedHome() {
     () => (ingestRuns ?? []).filter((run) => run.status === 'running'),
     [ingestRuns],
   )
+  const currentDateLabel = useMemo(
+    () =>
+      new Intl.DateTimeFormat('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      }).format(new Date()),
+    [],
+  )
+  const insightMetricPanels = useMemo(() => {
+    if (!insights) return []
+    const csiTrend = (multi?.[30]?.csi_trend as number | undefined) ?? 0
+    return [
+      {
+        id: 'incidents' as const,
+        label: 'Incidents / Day',
+        value: formatStat(insights.total_incidents / Math.max(days, 1), 1),
+        tone: 'yellow',
+        note: `${formatStat(insights.total_incidents, 0)} incidents in the current ${days}-day file`,
+        trend: csiTrend,
+        trendLabel: `CSI ${csiTrend >= 0 ? 'up' : 'down'} ${formatPercent(Math.abs(csiTrend))} vs prior window`,
+      },
+      {
+        id: 'crime-rate' as const,
+        label: 'Crime Rate',
+        value: formatStat(insights.safety_components.daily_rate, 1),
+        tone: 'ink',
+        note: `${formatStat(insights.total_crimes, 0)} crime reports across the active range`,
+      },
+      {
+        id: 'arrests' as const,
+        label: 'Daily Arrests',
+        value: formatStat(insights.total_arrests / Math.max(days, 1), 1),
+        tone: 'gray',
+        note: `${formatStat(insights.total_arrests, 0)} arrests logged in the same period`,
+      },
+      {
+        id: 'clearance' as const,
+        label: 'Clearance',
+        value: formatPercent(insights.arrest_rate, 1),
+        tone: 'soft',
+        note: 'Arrest rate measured against crime reports in the active file',
+      },
+    ]
+  }, [insights, multi, days])
+  const activeInsightPanel =
+    insightMetricPanels.find((panel) => panel.id === activeInsightMetric) ?? insightMetricPanels[0]
+  const insightPeriodRows = useMemo(
+    () =>
+      [30, 60, 90].map((period) => {
+        const snapshot = multi?.[period]
+        return {
+          period,
+          incidents: snapshot ? snapshot.total_incidents / period : 0,
+          crimeRate: snapshot?.safety_components?.daily_rate ?? 0,
+          arrests: snapshot ? snapshot.total_arrests / period : 0,
+        }
+      }),
+    [multi],
+  )
+  const insightAreaChartData = useMemo(
+    () =>
+      (insights?.area_analysis ?? []).slice(0, 6).map(([area, totals]: [string, any]) => ({
+        area,
+        crimes: totals.crimes,
+        arrests: totals.arrests,
+        calls: totals.calls,
+      })),
+    [insights],
+  )
+  const insightTrendChartData = useMemo(
+    () =>
+      (insights?.daily_combined ?? []).map(([date, totals]: [string, any]) => ({
+        date: date.slice(5),
+        crimes: totals.crimes,
+        arrests: totals.arrests,
+      })),
+    [insights],
+  )
+  const insightZipChartData = useMemo(
+    () =>
+      (insights?.high_risk_zips ?? []).slice(0, 5).map(([zip, score]: [string, number]) => ({
+        zip,
+        score,
+      })),
+    [insights],
+  )
+  const insightFindings = useMemo(
+    () => [
+      ...(insights?.key_findings?.improvements ?? []).slice(0, 2).map((finding: any) => ({
+        kind: 'improvement',
+        text: finding.text,
+      })),
+      ...(insights?.key_findings?.concerns ?? []).slice(0, 2).map((finding: any) => ({
+        kind: 'concern',
+        text: finding.text,
+      })),
+      ...(insights?.key_findings?.overview ?? []).slice(0, 1).map((finding: any) => ({
+        kind: 'overview',
+        text: finding.text,
+      })),
+    ],
+    [insights],
+  )
+  const hasTrendingComparison =
+    insights?.trending_crimes?.[0]?.previous !== null &&
+    insights?.trending_crimes?.[0]?.previous !== undefined
+
+  const insightsLoading = wantsInsights && (insights === undefined || multi === undefined)
+  const crimeDashboardLoading =
+    wantsCrimeDashboard && (crimeStats === undefined || crimeZipMap === undefined)
+  const arrestDashboardLoading = wantsArrestDashboard && arrestStats === undefined
+  const callsDashboardLoading = wantsCallsDashboard && callStats === undefined
+  const crimesListLoading = wantsCrimesList && crimes === undefined
+  const arrestsListLoading = wantsArrestsList && arrests === undefined
+  const callsListLoading = wantsCallsList && calls === undefined
 
   const ingestSourceLabels: Record<string, string> = {
     crimes: 'Crimes Refresh',
@@ -823,7 +952,7 @@ function ConnectedHome() {
 
   const activeJobsBar =
     activeRuns.length > 0 ? (
-      <div className="sticky top-0 z-20 rounded-md border bg-background/95 p-3 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+      <div className="app-active-jobs sticky top-0 z-20 rounded-md p-3 backdrop-blur supports-[backdrop-filter]:bg-background/80">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             Active Jobs
@@ -863,34 +992,38 @@ function ConnectedHome() {
     ) : null
 
   return (
-    <div className="mx-auto flex min-h-svh w-full max-w-7xl flex-col gap-6 p-6">
+    <div className={`app-shell ${page === 'insights' ? 'app-shell--insights' : ''}`}>
       {activeJobsBar}
-      <div className="space-y-2">
-        <h1 className="text-2xl font-semibold tracking-tight">
-          San Antonio Public Safety Insights
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          Convex live cache + analytics parity with legacy SATX Data.
-        </p>
+      <div className="app-header">
+        <div className="app-brand-block">
+          <p className="app-kicker">Data Bulletin Room</p>
+          <h1 className="app-title">San Antonio Public Safety Insights</h1>
+          <p className="app-subtitle">
+            Convex live cache + analytics parity with legacy SATX Data.
+          </p>
+        </div>
+        <div className="app-stamp">Filed<br />{currentDateLabel}</div>
       </div>
-      <div className="flex flex-wrap gap-2">
+      <div className="app-nav-row">
         {navItems.map((item) => (
           <Button
             key={item.id}
             type="button"
             variant={page === item.id ? 'default' : 'outline'}
+            className={`app-nav-button ${page === item.id ? 'is-active' : ''}`}
             onClick={() => setPage(item.id)}
           >
             {item.label}
           </Button>
         ))}
       </div>
-      <div className="flex flex-wrap gap-2">
+      <div className="app-days-row">
         {[30, 60, 90].map((value) => (
           <Button
             key={value}
             type="button"
             variant={days === value ? 'default' : 'outline'}
+            className={`app-days-button ${days === value ? 'is-active' : ''}`}
             onClick={() => setDays(value as 30 | 60 | 90)}
           >
             {value} days
@@ -899,22 +1032,321 @@ function ConnectedHome() {
       </div>
       {/* Live ingest UI is omitted on Insights; panel + hooks stay in this file for other tabs / dev. */}
       {page !== 'insights' ? ingestProgressPanel : null}
-      {page === 'insights' && (
-        <div className="grid gap-4">
-          <DataTable headers={['Metric', 'Value']} rows={topKpi} />
-          <DataTable
-            headers={['Period', 'Total Crimes', 'Total Arrests', 'CSI']}
-            rows={[30, 60, 90].map((period) => [
-              `${period}d`,
-              multi?.[period]?.total_crimes ?? 0,
-              multi?.[period]?.total_arrests ?? 0,
-              multi?.[period]?.safety_components?.crime_severity_index ?? 0,
-            ])}
-          />
+      {page === 'insights' &&
+        (insightsLoading ? (
+          <div className="bulletin-loading-panel bulletin-loading-panel--tall">
+            <BulletinSpinner label="Loading insights…" />
+          </div>
+        ) : (
+          <div className="bulletin-grid">
+          <section className="bulletin-card span-8 tilt-left">
+            <div className="bulletin-kicker bulletin-kicker--memo">
+              <span className="bulletin-memo-label">Refresh Memo</span>
+              <span className="bulletin-memo-live">Live</span>
+              <div className="bulletin-memo-note">
+                {activeInsightPanel?.note ?? 'Waiting on current insights snapshot.'}
+              </div>
+            </div>
+            {activeInsightPanel ? (
+              <div
+                className={`bulletin-metric-embed bulletin-postit bulletin-metric-embed--${activeInsightPanel.tone}`}
+              >
+                <div className="bulletin-postit-tape" aria-hidden="true" />
+                <div className="bulletin-postit-row">
+                  <span className="bulletin-label">{activeInsightPanel.label}</span>
+                  <span className="bulletin-value">{activeInsightPanel.value}</span>
+                  {activeInsightPanel.trendLabel ? (
+                    <span
+                      className={`bulletin-postit-trend ${
+                        (activeInsightPanel.trend ?? 0) >= 0 ? 'bulletin-up' : 'bulletin-down'
+                      }`}
+                    >
+                      {activeInsightPanel.trendLabel}
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+            ) : (
+              <div className="bulletin-empty">Waiting on current insights snapshot.</div>
+            )}
+            <div className="bulletin-strip" role="tablist" aria-label="Hero metric focus">
+              {insightMetricPanels.map((panel) => (
+                <button
+                  key={panel.id}
+                  type="button"
+                  className={`bulletin-chip ${activeInsightMetric === panel.id ? 'is-active' : ''}`}
+                  role="tab"
+                  aria-selected={activeInsightMetric === panel.id}
+                  onClick={() => setActiveInsightMetric(panel.id)}
+                >
+                  {panel.label}
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <section className="bulletin-card ink span-4 tilt-right">
+            <div className="bulletin-head">
+              <div>
+                <h2>Crime File</h2>
+                <span>Trending types</span>
+              </div>
+            </div>
+            {(insights?.trending_crimes?.length ?? 0) > 0 ? (
+              <>
+                <table className="bulletin-data-table">
+                  <thead>
+                    <tr>
+                      <th>Type</th>
+                      <th>{hasTrendingComparison ? 'Now' : 'Count'}</th>
+                      {hasTrendingComparison ? <th>Change</th> : null}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(insights?.trending_crimes ?? []).slice(0, 6).map((crime: any) => (
+                      <tr key={crime.type}>
+                        <td>{crime.type}</td>
+                        <td>
+                          <strong>{formatStat(crime.recent, 0)}</strong>
+                        </td>
+                        {hasTrendingComparison ? (
+                          <td
+                            className={
+                              typeof crime.change === 'number'
+                                ? crime.change > 0
+                                  ? 'bulletin-up'
+                                  : crime.change < 0
+                                    ? 'bulletin-down'
+                                    : undefined
+                                : undefined
+                            }
+                          >
+                            {typeof crime.change === 'number'
+                              ? `${crime.change > 0 ? '+' : crime.change < 0 ? '-' : ''}${formatStat(
+                                  Math.abs(crime.change),
+                                  1,
+                                )}%`
+                              : '-'}
+                          </td>
+                        ) : null}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {!hasTrendingComparison ? (
+                  <p className="bulletin-note bulletin-note--tight">
+                    60+ days needed for percent trend comparisons.
+                  </p>
+                ) : null}
+              </>
+            ) : (
+              <p className="bulletin-note">No trending crime types for this dataset window.</p>
+            )}
+          </section>
+
+          <section className="bulletin-card span-5 tilt-right">
+            <div className="bulletin-head">
+              <div>
+                <h2>Period Sheet</h2>
+                <span>30 / 60 / 90 day ledger</span>
+              </div>
+            </div>
+            <table className="bulletin-table">
+              <thead>
+                <tr>
+                  <th>Metric</th>
+                  <th>30d</th>
+                  <th>60d</th>
+                  <th>90d</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Incidents</td>
+                  {insightPeriodRows.map((row) => (
+                    <td key={`incidents-${row.period}`}>
+                      <strong>{formatStat(row.incidents, 1)}</strong>
+                    </td>
+                  ))}
+                </tr>
+                <tr>
+                  <td>Crime rate</td>
+                  {insightPeriodRows.map((row) => (
+                    <td key={`crime-rate-${row.period}`}>
+                      <strong>{formatStat(row.crimeRate, 1)}</strong>
+                    </td>
+                  ))}
+                </tr>
+                <tr>
+                  <td>Arrests</td>
+                  {insightPeriodRows.map((row) => (
+                    <td key={`arrests-${row.period}`}>
+                      <strong>{formatStat(row.arrests, 1)}</strong>
+                    </td>
+                  ))}
+                </tr>
+              </tbody>
+            </table>
+          </section>
+
+          <section className="bulletin-card red span-3 tilt-left">
+            <div className="bulletin-head">
+              <div>
+                <h2>CSI Sheet</h2>
+                <span>Severity file</span>
+              </div>
+            </div>
+            <div className="bulletin-stat-stack">
+              <div className="bulletin-stat">
+                <span>30 day CSI</span>
+                <strong>{formatStat(multi?.[30]?.safety_components?.crime_severity_index ?? 0, 1)}</strong>
+              </div>
+              <div className="bulletin-stat">
+                <span>Violent CSI</span>
+                <strong>{formatStat(insights?.safety_components?.violent_csi ?? 0, 1)}</strong>
+              </div>
+              <div className="bulletin-stat">
+                <span>Property CSI</span>
+                <strong>{formatStat(insights?.safety_components?.property_csi ?? 0, 1)}</strong>
+              </div>
+            </div>
+          </section>
+
+          <section className="bulletin-card yellow span-4 tilt-soft">
+            <div className="bulletin-head">
+              <div>
+                <h2>Findings Clip</h2>
+                <span>Selected notes</span>
+              </div>
+            </div>
+            <div className="bulletin-findings">
+              {insightFindings.length > 0 ? (
+                insightFindings.map((finding, index) => (
+                  <div
+                    key={`${finding.kind}-${index}`}
+                    className={`bulletin-finding ${
+                      finding.kind === 'concern' ? 'bulletin-finding--dark' : ''
+                    }`}
+                  >
+                    {finding.text}
+                  </div>
+                ))
+              ) : (
+                <div className="bulletin-finding">No findings have been generated for this snapshot yet.</div>
+              )}
+            </div>
+          </section>
+
+          <section className="bulletin-card span-7 bulletin-chart-card tilt-left">
+            <div className="bulletin-head">
+              <div>
+                <h2>Trend Strip</h2>
+                <span>Daily crimes and arrests</span>
+              </div>
+            </div>
+            <ChartContainer
+              className="bulletin-chart"
+              config={{
+                crimes: { label: 'Crimes', color: '#d72638' },
+                arrests: { label: 'Arrests', color: '#111111' },
+              }}
+            >
+              <AreaChart data={insightTrendChartData}>
+                <CartesianGrid vertical={false} strokeDasharray="4 4" />
+                <XAxis dataKey="date" tickLine={false} axisLine={false} minTickGap={20} />
+                <YAxis allowDecimals={false} />
+                <ChartTooltip content={<ChartTooltipContent />} />
+                <ChartLegend content={<ChartLegendContent />} />
+                <Area
+                  type="monotone"
+                  dataKey="crimes"
+                  stroke="#d72638"
+                  fill="#d72638"
+                  fillOpacity={0.18}
+                  strokeWidth={3}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="arrests"
+                  stroke="#111111"
+                  fill="#111111"
+                  fillOpacity={0.1}
+                  strokeWidth={3}
+                />
+              </AreaChart>
+            </ChartContainer>
+          </section>
+
+          <section className="bulletin-card span-5 bulletin-chart-card tilt-right">
+            <div className="bulletin-head">
+              <div>
+                <h2>Area Pile</h2>
+                <span>Service area stack</span>
+              </div>
+            </div>
+            <ChartContainer
+              className="bulletin-chart"
+              config={{
+                crimes: { label: 'Crimes', color: '#d72638' },
+                arrests: { label: 'Arrests', color: '#ffd23f' },
+                calls: { label: 'Calls', color: '#b8b1a7' },
+              }}
+            >
+              <BarChart data={insightAreaChartData} layout="vertical">
+                <CartesianGrid horizontal={false} strokeDasharray="4 4" />
+                <XAxis type="number" allowDecimals={false} />
+                <YAxis dataKey="area" type="category" width={92} tickLine={false} axisLine={false} />
+                <ChartTooltip content={<ChartTooltipContent />} />
+                <ChartLegend content={<ChartLegendContent />} />
+                <Bar dataKey="crimes" stackId="area" fill="#d72638" radius={4} />
+                <Bar dataKey="arrests" stackId="area" fill="#ffd23f" radius={4} />
+                <Bar dataKey="calls" stackId="area" fill="#b8b1a7" radius={4} />
+              </BarChart>
+            </ChartContainer>
+          </section>
+
+          <section className="bulletin-card span-12 bulletin-chart-card gray tilt-soft">
+            <div className="bulletin-head">
+              <div>
+                <h2>Zip Flags</h2>
+                <span>High risk score rank</span>
+              </div>
+            </div>
+            <div className="bulletin-bottom-grid">
+              <ChartContainer
+                className="bulletin-chart"
+                config={{ score: { label: 'Risk Score', color: '#d72638' } }}
+              >
+                <BarChart data={insightZipChartData} layout="vertical">
+                  <CartesianGrid horizontal={false} strokeDasharray="4 4" />
+                  <XAxis type="number" allowDecimals={false} />
+                  <YAxis dataKey="zip" type="category" width={84} tickLine={false} axisLine={false} />
+                  <ChartTooltip content={<ChartTooltipContent />} />
+                  <Bar dataKey="score" fill="#d72638" radius={4}>
+                    {insightZipChartData.map((entry: any, index: number) => (
+                      <Cell
+                        key={`${entry.zip}-${index}`}
+                        fill={['#d72638', '#ef4444', '#ff7b54', '#ffd23f', '#b8b1a7'][index] ?? '#d72638'}
+                      />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ChartContainer>
+              <DataTable
+                headers={['Metric', 'Value']}
+                rows={topKpi}
+              />
+            </div>
+          </section>
         </div>
-      )}
-      {page === 'crime-dashboard' && (
-        <div className="space-y-6">
+        ))}
+      {page === 'crime-dashboard' &&
+        (crimeDashboardLoading ? (
+          <div className="bulletin-loading-panel bulletin-loading-panel--tall">
+            <BulletinSpinner label="Loading crime dashboard…" />
+          </div>
+        ) : (
+          <div className="space-y-6">
           <div className="grid gap-4 md:grid-cols-3">
             <div className="rounded-xl border bg-card p-4">
               <p className="text-sm font-medium text-muted-foreground">Total Crimes</p>
@@ -1100,9 +1532,14 @@ function ConnectedHome() {
             />
           </div>
         </div>
-      )}
-      {page === 'arrests-dashboard' && (
-        <div className="space-y-6">
+        ))}
+      {page === 'arrests-dashboard' &&
+        (arrestDashboardLoading ? (
+          <div className="bulletin-loading-panel bulletin-loading-panel--tall">
+            <BulletinSpinner label="Loading arrests dashboard…" />
+          </div>
+        ) : (
+          <div className="space-y-6">
           <div className="grid gap-4 md:grid-cols-3">
             <div className="rounded-xl border bg-card p-4">
               <p className="text-sm font-medium text-muted-foreground">Total Arrests</p>
@@ -1216,9 +1653,14 @@ function ConnectedHome() {
             />
           </div>
         </div>
-      )}
-      {page === 'calls-dashboard' && (
-        <div className="space-y-6">
+        ))}
+      {page === 'calls-dashboard' &&
+        (callsDashboardLoading ? (
+          <div className="bulletin-loading-panel bulletin-loading-panel--tall">
+            <BulletinSpinner label="Loading calls dashboard…" />
+          </div>
+        ) : (
+          <div className="space-y-6">
           <div className="grid gap-4 md:grid-cols-4">
             <div className="rounded-xl border bg-card p-4">
               <p className="text-sm font-medium text-muted-foreground">Total Calls</p>
@@ -1378,7 +1820,7 @@ function ConnectedHome() {
             />
           </div>
         </div>
-      )}
+        ))}
       {page === 'crimes' && (
         <div className="space-y-4">
           <div className="rounded-xl border bg-card p-4">
@@ -1480,23 +1922,31 @@ function ConnectedHome() {
             </div>
           </div>
 
-          <div className="flex items-center justify-between text-sm">
-            <h3 className="font-semibold">Crime Records</h3>
-            <span className="text-muted-foreground">
-              {(crimes?.total ?? 0).toLocaleString()} total records
-            </span>
-          </div>
-          <DataTable
-            headers={['Report ID', 'Date', 'Type', 'Against', 'Area', 'Zip']}
-            rows={(crimes?.rows ?? []).map((row) => [
-              row.report_id,
-              row.report_date,
-              row.crime_type,
-              row.crime_against,
-              row.service_area,
-              row.zip_code,
-            ])}
-          />
+          {crimesListLoading ? (
+            <div className="bulletin-loading-panel bulletin-loading-panel--list">
+              <BulletinSpinner label="Loading crime records…" />
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center justify-between text-sm">
+                <h3 className="font-semibold">Crime Records</h3>
+                <span className="text-muted-foreground">
+                  {(crimes?.total ?? 0).toLocaleString()} total records
+                </span>
+              </div>
+              <DataTable
+                headers={['Report ID', 'Date', 'Type', 'Against', 'Area', 'Zip']}
+                rows={(crimes?.rows ?? []).map((row) => [
+                  row.report_id,
+                  row.report_date,
+                  row.crime_type,
+                  row.crime_against,
+                  row.service_area,
+                  row.zip_code,
+                ])}
+              />
+            </>
+          )}
         </div>
       )}
       {page === 'arrests' && (
@@ -1600,23 +2050,31 @@ function ConnectedHome() {
             </div>
           </div>
 
-          <div className="flex items-center justify-between text-sm">
-            <h3 className="font-semibold">Arrest Records</h3>
-            <span className="text-muted-foreground">{arrestCountLabel}</span>
-          </div>
-          <DataTable
-            headers={['Report ID', 'Date', 'Person ID', 'Offense', 'Severity', 'Area', 'Zip', 'Month']}
-            rows={(arrests?.rows ?? []).map((row) => [
-              row.report_id,
-              row.report_date,
-              row.person_id,
-              row.offense,
-              row.severity,
-              row.service_area,
-              row.zip_code ?? '',
-              row.report_month ?? '',
-            ])}
-          />
+          {arrestsListLoading ? (
+            <div className="bulletin-loading-panel bulletin-loading-panel--list">
+              <BulletinSpinner label="Loading arrest records…" />
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center justify-between text-sm">
+                <h3 className="font-semibold">Arrest Records</h3>
+                <span className="text-muted-foreground">{arrestCountLabel}</span>
+              </div>
+              <DataTable
+                headers={['Report ID', 'Date', 'Person ID', 'Offense', 'Severity', 'Area', 'Zip', 'Month']}
+                rows={(arrests?.rows ?? []).map((row) => [
+                  row.report_id,
+                  row.report_date,
+                  row.person_id,
+                  row.offense,
+                  row.severity,
+                  row.service_area,
+                  row.zip_code ?? '',
+                  row.report_month ?? '',
+                ])}
+              />
+            </>
+          )}
         </div>
       )}
       {page === 'calls' && (
@@ -1735,48 +2193,57 @@ function ConnectedHome() {
             </div>
           </div>
 
-          <div className="flex items-center justify-between text-sm">
-            <h3 className="font-semibold">Call Records</h3>
-            <span className="text-muted-foreground">
-              {(calls?.total ?? 0).toLocaleString()} total records
-            </span>
-          </div>
-          <DataTable
-            headers={[
-              'Incident #',
-              'Date/Time',
-              'Priority',
-              'Problem',
-              'Type',
-              'Service Area',
-              'Zip',
-              'Disposition',
-              'Response Time',
-            ]}
-            rows={(calls?.rows ?? []).map((row) => [
-              row.incident_number,
-              row.response_date,
-              row.priority,
-              row.problem,
-              row.call_type,
-              row.service_area,
-              row.postal_code ?? '',
-              row.disposition_type ?? '-',
-              row.response_seconds ? `${(row.response_seconds / 60).toFixed(1)} min` : '-',
-            ])}
-          />
+          {callsListLoading ? (
+            <div className="bulletin-loading-panel bulletin-loading-panel--list">
+              <BulletinSpinner label="Loading call records…" />
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center justify-between text-sm">
+                <h3 className="font-semibold">Call Records</h3>
+                <span className="text-muted-foreground">
+                  {(calls?.total ?? 0).toLocaleString()} total records
+                </span>
+              </div>
+              <DataTable
+                headers={[
+                  'Incident #',
+                  'Date/Time',
+                  'Priority',
+                  'Problem',
+                  'Type',
+                  'Service Area',
+                  'Zip',
+                  'Disposition',
+                  'Response Time',
+                ]}
+                rows={(calls?.rows ?? []).map((row) => [
+                  row.incident_number,
+                  row.response_date,
+                  row.priority,
+                  row.problem,
+                  row.call_type,
+                  row.service_area,
+                  row.postal_code ?? '',
+                  row.disposition_type ?? '-',
+                  row.response_seconds ? `${(row.response_seconds / 60).toFixed(1)} min` : '-',
+                ])}
+              />
+            </>
+          )}
         </div>
       )}
-      <div className="flex items-center justify-between gap-2 text-sm">
+      <div className="app-footer">
         <span className="font-mono">
           Convex:{' '}
           {ping === undefined ? 'loading…' : ping ? JSON.stringify(ping) : 'unavailable'}
         </span>
         {showPagination ? (
-          <div className="flex items-center gap-2">
+          <div className="app-pagination">
             <Button
               type="button"
               variant="outline"
+              className="app-nav-button"
               disabled={listPage <= 1}
               onClick={() => setListPage((p) => Math.max(1, p - 1))}
             >
@@ -1793,6 +2260,7 @@ function ConnectedHome() {
                     key={item}
                     type="button"
                     variant={listPage === item ? 'default' : 'outline'}
+                    className={`app-nav-button ${listPage === item ? 'is-active' : ''}`}
                     onClick={() => setListPage(item)}
                   >
                     {item}
@@ -1803,6 +2271,7 @@ function ConnectedHome() {
             <Button
               type="button"
               variant="outline"
+              className="app-nav-button"
               disabled={!canGoNext}
               onClick={() => setListPage((p) => p + 1)}
             >
