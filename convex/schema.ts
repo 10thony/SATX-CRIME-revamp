@@ -98,6 +98,47 @@ export default defineSchema({
     .index('by_cache_key', ['cache_key'])
     .index('by_expires_at', ['expires_at']),
 
+  insights_daily: defineTable({
+    report_date: v.string(),
+    crimes: v.number(),
+    arrests: v.number(),
+    calls: v.number(),
+    weighted_total: v.number(),
+    weighted_violent: v.number(),
+    weighted_property: v.number(),
+    updated_at: v.number(),
+  }).index('by_report_date', ['report_date']),
+
+  insights_area_daily: defineTable({
+    report_date: v.string(),
+    service_area: v.string(),
+    crimes: v.number(),
+    arrests: v.number(),
+    calls: v.number(),
+    updated_at: v.number(),
+  })
+    .index('by_report_date', ['report_date'])
+    .index('by_report_date_and_service_area', ['report_date', 'service_area']),
+
+  insights_zip_daily: defineTable({
+    report_date: v.string(),
+    zip_code: v.string(),
+    crime_score: v.number(),
+    arrest_score: v.number(),
+    updated_at: v.number(),
+  })
+    .index('by_report_date', ['report_date'])
+    .index('by_report_date_and_zip_code', ['report_date', 'zip_code']),
+
+  insights_crime_type_daily: defineTable({
+    report_date: v.string(),
+    crime_type: v.string(),
+    count: v.number(),
+    updated_at: v.number(),
+  })
+    .index('by_report_date', ['report_date'])
+    .index('by_report_date_and_crime_type', ['report_date', 'crime_type']),
+
   zip_boundaries: defineTable({
     zip_code: v.string(),
     properties: v.any(),

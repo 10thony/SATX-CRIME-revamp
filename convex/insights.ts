@@ -1,25 +1,41 @@
 import { v } from "convex/values";
 import { query } from "./_generated/server";
-import { getWeightedSeverity } from "./model/crimeSeverity";
 
-type CrimeDoc = {
+type TrendingCrime = {
+  type: string;
+  recent: number;
+  previous: number | null;
+  change: number | null;
+};
+
+type InsightsDailyDoc = {
+  report_date: string;
+  crimes: number;
+  arrests: number;
+  calls: number;
+  weighted_total: number;
+  weighted_violent: number;
+  weighted_property: number;
+};
+
+type InsightsAreaDailyDoc = {
+  report_date: string;
+  service_area: string;
+  crimes: number;
+  arrests: number;
+};
+
+type InsightsZipDailyDoc = {
+  report_date: string;
+  zip_code: string;
+  crime_score: number;
+  arrest_score: number;
+};
+
+type InsightsCrimeTypeDailyDoc = {
   report_date: string;
   crime_type: string;
-  crime_against: string;
-  service_area: string;
-  zip_code: string;
-};
-
-type ArrestDoc = {
-  report_date: string;
-  offense: string;
-  service_area: string;
-  zip_code?: string;
-};
-
-type CallDoc = {
-  response_date: string;
-  service_area: string;
+  count: number;
 };
 
 function dateOnly(value: string): string {
@@ -32,13 +48,80 @@ function anchorCutoff(anchor: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-function countBy<T>(rows: T[], keyFn: (row: T) => string): [string, number][] {
-  const map = new Map<string, number>();
-  for (const row of rows) {
-    const key = keyFn(row);
-    map.set(key, (map.get(key) ?? 0) + 1);
+function shiftDate(anchor: string, days: number): string {
+  const d = new Date(`${anchor}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+function sumBy<T>(rows: T[], getValue: (row: T) => number): number {
+  return rows.reduce((total, row) => total + getValue(row), 0);
+}
+
+function buildTrendingCrimes(
+  crimeDailyRows: InsightsDailyDoc[],
+  crimeTypeDailyRows: InsightsCrimeTypeDailyDoc[],
+  crimeMaxDate: string,
+): TrendingCrime[] {
+  const daysAvailable = crimeDailyRows.filter(
+    (row) => row.report_date <= crimeMaxDate && row.crimes > 0,
+  ).length;
+
+  if (daysAvailable >= 60) {
+    const recentLowerBound = shiftDate(crimeMaxDate, -30);
+    const previousLowerBound = shiftDate(crimeMaxDate, -60);
+    const recentCounts = new Map<string, number>();
+    const previousCounts = new Map<string, number>();
+
+    for (const row of crimeTypeDailyRows) {
+      const reportDate = row.report_date;
+      if (reportDate > recentLowerBound && reportDate <= crimeMaxDate) {
+        recentCounts.set(row.crime_type, (recentCounts.get(row.crime_type) ?? 0) + row.count);
+      } else if (reportDate > previousLowerBound && reportDate <= recentLowerBound) {
+        previousCounts.set(row.crime_type, (previousCounts.get(row.crime_type) ?? 0) + row.count);
+      }
+    }
+
+    return [...new Set([...recentCounts.keys(), ...previousCounts.keys()])]
+      .map((type) => {
+        const recent = recentCounts.get(type) ?? 0;
+        const previous = previousCounts.get(type) ?? 0;
+        const changePercent =
+          previous === 0
+            ? recent > 0
+              ? 100
+              : 0
+            : ((recent - previous) * 100) / previous;
+        return {
+          type,
+          recent,
+          previous,
+          change: Math.round(changePercent * 10) / 10,
+        };
+      })
+      .filter((crime) => crime.recent >= 10)
+      .sort(
+        (a, b) =>
+          Math.abs(b.change ?? 0) - Math.abs(a.change ?? 0) ||
+          b.recent - a.recent ||
+          a.type.localeCompare(b.type),
+      )
+      .slice(0, 10);
   }
-  return [...map.entries()].sort((a, b) => b[1] - a[1]);
+
+  const fallbackLookbackDays = Math.min(Math.max(daysAvailable - 1, 0), 29);
+  const fallbackCutoff = shiftDate(crimeMaxDate, -fallbackLookbackDays);
+  const fallbackCounts = new Map<string, number>();
+  for (const row of crimeTypeDailyRows) {
+    if (row.report_date > fallbackCutoff && row.report_date <= crimeMaxDate) {
+      fallbackCounts.set(row.crime_type, (fallbackCounts.get(row.crime_type) ?? 0) + row.count);
+    }
+  }
+  return [...fallbackCounts.entries()]
+    .filter(([, count]) => count >= 10)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 10)
+    .map(([type, recent]) => ({ type, recent, previous: null, change: null }));
 }
 
 function findings(insight: any): {
@@ -78,12 +161,11 @@ export const getCombinedInsights = query({
   args: { days: v.number() },
   handler: async (ctx, { days }) => {
     const cacheKey = `combined:${days}`;
-    const now = Date.now();
     const cached = await ctx.db
       .query("stats_cache")
       .withIndex("by_cache_key", (q) => q.eq("cache_key", cacheKey))
       .unique();
-    if (cached && cached.expires_at > now) {
+    if (cached) {
       return cached.payload;
     }
 
@@ -93,65 +175,101 @@ export const getCombinedInsights = query({
       ctx.db.query("calls_for_service").withIndex("by_response_date").order("desc").first(),
     ]);
 
-    const crimes = latestCrime
+    const crimeDailyRows = latestCrime
       ? ((await ctx.db
-          .query("crimes")
+          .query("insights_daily")
           .withIndex("by_report_date", (q) =>
             q.gte("report_date", anchorCutoff(latestCrime.report_date, days)),
           )
-          .collect()) as CrimeDoc[])
+          .collect()) as InsightsDailyDoc[])
+      : [];
+    const allCrimeDailyRows = latestCrime
+      ? ((await ctx.db
+          .query("insights_daily")
+          .withIndex("by_report_date", (q) => q.lte("report_date", latestCrime.report_date))
+          .collect()) as InsightsDailyDoc[])
       : [];
 
-    const arrests = latestArrest
+    const arrestDailyRows = latestArrest
       ? ((await ctx.db
-          .query("arrests")
+          .query("insights_daily")
           .withIndex("by_report_date", (q) =>
             q.gte("report_date", anchorCutoff(latestArrest.report_date, days)),
           )
-          .collect()) as ArrestDoc[])
+          .collect()) as InsightsDailyDoc[])
       : [];
 
-    const calls = latestCall
+    const callDailyRows = latestCall
       ? ((await ctx.db
-          .query("calls_for_service")
-          .withIndex("by_response_date", (q) =>
-            q.gte("response_date", anchorCutoff(dateOnly(latestCall.response_date), days)),
+          .query("insights_daily")
+          .withIndex("by_report_date", (q) =>
+            q.gte("report_date", anchorCutoff(dateOnly(latestCall.response_date), days)),
           )
-          .collect()) as CallDoc[])
+          .collect()) as InsightsDailyDoc[])
       : [];
 
+    const crimeAreaRows = latestCrime
+      ? ((await ctx.db
+          .query("insights_area_daily")
+          .withIndex("by_report_date", (q) =>
+            q.gte("report_date", anchorCutoff(latestCrime.report_date, days)),
+          )
+          .collect()) as InsightsAreaDailyDoc[])
+      : [];
+    const arrestAreaRows = latestArrest
+      ? ((await ctx.db
+          .query("insights_area_daily")
+          .withIndex("by_report_date", (q) =>
+            q.gte("report_date", anchorCutoff(latestArrest.report_date, days)),
+          )
+          .collect()) as InsightsAreaDailyDoc[])
+      : [];
     const area = new Map<string, { crimes: number; arrests: number; calls: number; total: number }>();
-    for (const row of crimes) {
+    for (const row of crimeAreaRows) {
       const cur = area.get(row.service_area) ?? { crimes: 0, arrests: 0, calls: 0, total: 0 };
-      cur.crimes += 1;
-      cur.total += 1;
+      cur.crimes += row.crimes;
+      cur.total += row.crimes;
       area.set(row.service_area, cur);
     }
-    for (const row of arrests) {
+    for (const row of arrestAreaRows) {
       const cur = area.get(row.service_area) ?? { crimes: 0, arrests: 0, calls: 0, total: 0 };
-      cur.arrests += 1;
-      cur.total += 1;
+      cur.arrests += row.arrests;
+      cur.total += row.arrests;
       area.set(row.service_area, cur);
     }
 
+    const crimeZipRows = latestCrime
+      ? ((await ctx.db
+          .query("insights_zip_daily")
+          .withIndex("by_report_date", (q) =>
+            q.gte("report_date", anchorCutoff(latestCrime.report_date, days)),
+          )
+          .collect()) as InsightsZipDailyDoc[])
+      : [];
+    const arrestZipRows = latestArrest
+      ? ((await ctx.db
+          .query("insights_zip_daily")
+          .withIndex("by_report_date", (q) =>
+            q.gte("report_date", anchorCutoff(latestArrest.report_date, days)),
+          )
+          .collect()) as InsightsZipDailyDoc[])
+      : [];
     const zipScores = new Map<string, number>();
-    for (const row of crimes) {
-      if (!row.zip_code || row.zip_code === "Unknown" || row.zip_code.includes("Out of")) continue;
-      zipScores.set(row.zip_code, (zipScores.get(row.zip_code) ?? 0) + 3);
+    for (const row of crimeZipRows) {
+      if (!row.zip_code) continue;
+      zipScores.set(row.zip_code, (zipScores.get(row.zip_code) ?? 0) + row.crime_score);
     }
-    for (const row of arrests) {
-      if (!row.zip_code || row.zip_code === "Unknown" || row.zip_code.includes("Out of")) continue;
-      zipScores.set(row.zip_code, (zipScores.get(row.zip_code) ?? 0) + 2);
+    for (const row of arrestZipRows) {
+      if (!row.zip_code) continue;
+      zipScores.set(row.zip_code, (zipScores.get(row.zip_code) ?? 0) + row.arrest_score);
     }
 
-    const weighted = crimes.reduce(
-      (acc, row) => {
-        const score = getWeightedSeverity(row.crime_type, row.crime_against);
-        acc.total += score;
-        if ((row.crime_against ?? "").toUpperCase() === "PERSON") acc.violent += score;
-        else acc.property += score;
-        return acc;
-      },
+    const weighted = crimeDailyRows.reduce(
+      (acc, row) => ({
+        total: acc.total + row.weighted_total,
+        violent: acc.violent + row.weighted_violent,
+        property: acc.property + row.weighted_property,
+      }),
       { total: 0, violent: 0, property: 0 },
     );
     const population = 1_500_000;
@@ -160,29 +278,38 @@ export const getCombinedInsights = query({
     const propertyCsi = (weighted.property / population) * 100000 * (365 / Math.max(days, 1)) / 100;
 
     const byDate = new Map<string, { crimes: number; arrests: number; calls: number }>();
-    for (const row of crimes) {
+    for (const row of crimeDailyRows) {
       const cur = byDate.get(row.report_date) ?? { crimes: 0, arrests: 0, calls: 0 };
-      cur.crimes += 1;
+      cur.crimes += row.crimes;
       byDate.set(row.report_date, cur);
     }
-    for (const row of arrests) {
+    for (const row of arrestDailyRows) {
       const cur = byDate.get(row.report_date) ?? { crimes: 0, arrests: 0, calls: 0 };
-      cur.arrests += 1;
+      cur.arrests += row.arrests;
       byDate.set(row.report_date, cur);
     }
 
-    const trendingCrimes = countBy(crimes, (row) => row.crime_type)
-      .slice(0, 10)
-      .map(([type, count]) => ({ type, recent: count, previous: null, change: null }));
+    const crimeTypeDailyRows = latestCrime
+      ? ((await ctx.db
+          .query("insights_crime_type_daily")
+          .withIndex("by_report_date", (q) => q.gte("report_date", shiftDate(latestCrime.report_date, -60)))
+          .collect()) as InsightsCrimeTypeDailyDoc[])
+      : [];
+    const trendingCrimes = latestCrime
+      ? buildTrendingCrimes(allCrimeDailyRows, crimeTypeDailyRows, latestCrime.report_date)
+      : [];
 
+    const totalCrimes = sumBy(crimeDailyRows, (row) => row.crimes);
+    const totalArrests = sumBy(arrestDailyRows, (row) => row.arrests);
+    const totalCalls = sumBy(callDailyRows, (row) => row.calls);
     const insight: any = {
-      total_incidents: crimes.length + arrests.length,
-      total_crimes: crimes.length,
-      total_arrests: arrests.length,
-      total_calls: calls.length,
-      arrest_rate: crimes.length > 0 ? (arrests.length / crimes.length) * 100 : 0,
+      total_incidents: totalCrimes + totalArrests,
+      total_crimes: totalCrimes,
+      total_arrests: totalArrests,
+      total_calls: totalCalls,
+      arrest_rate: totalCrimes > 0 ? (totalArrests / totalCrimes) * 100 : 0,
       area_analysis: [...area.entries()].sort((a, b) => b[1].total - a[1].total).slice(0, 7),
-      hourly_pattern: countBy(calls, (row) => dateOnly(row.response_date).slice(11, 13) || "00"),
+      hourly_pattern: [],
       high_risk_zips: [...zipScores.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10),
       trending_crimes: trendingCrimes,
       safety_score: Math.max(0, Math.min(100, ((Math.log10(Math.max(crimeSeverityIndex, 1)) - 2) / 3) * 100)),
@@ -191,8 +318,8 @@ export const getCombinedInsights = query({
         violent_csi: Number(violentCsi.toFixed(1)),
         property_csi: Number(propertyCsi.toFixed(1)),
         recent_trend: 0,
-        total_crimes: crimes.length,
-        daily_rate: Number((crimes.length / Math.max(days, 1)).toFixed(1)),
+        total_crimes: totalCrimes,
+        daily_rate: Number((totalCrimes / Math.max(days, 1)).toFixed(1)),
       },
       daily_combined: [...byDate.entries()].sort((a, b) => a[0].localeCompare(b[0])),
       key_findings: { improvements: [], concerns: [], overview: [] },
@@ -233,7 +360,7 @@ export const getMultiPeriodInsights = query({
         .query("stats_cache")
         .withIndex("by_cache_key", (q) => q.eq("cache_key", `combined:${days}`))
         .unique();
-      if (cache && cache.expires_at > Date.now()) return cache.payload;
+      if (cache) return cache.payload;
       // return minimal fallback to avoid query writes
       return {
         total_incidents: 0,

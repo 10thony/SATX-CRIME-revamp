@@ -10,6 +10,7 @@ import {
   query,
 } from "./_generated/server";
 import { type DatasetName, fetchDatasetPage, fetchDatasetRecords } from "./model/ckan";
+import { getWeightedSeverity } from "./model/crimeSeverity";
 
 const NOW = () => Date.now();
 const ARRESTS_BACKFILL_FETCH_SIZE = 10_000;
@@ -35,7 +36,7 @@ type ArrestInsert = {
   offense: string;
   severity: string;
   service_area: string;
-  unique_key: string;
+  unique_key?: string;
   report_month?: string;
   zip_code?: string;
   datetime_occurred?: string;
@@ -101,10 +102,305 @@ function buildArrestUniqueKey(row: {
   ].join("|");
 }
 
+function responseDateOnly(value: string): string {
+  return value.split(" ")[0] ?? value;
+}
+
+function hasUsableZip(value: string | undefined): value is string {
+  return Boolean(value && value !== "Unknown" && !value.includes("Out of"));
+}
+
+async function applyInsightsDailyDelta(
+  ctx: any,
+  report_date: string,
+  delta: {
+    crimes?: number;
+    arrests?: number;
+    calls?: number;
+    weighted_total?: number;
+    weighted_violent?: number;
+    weighted_property?: number;
+  },
+) {
+  const existing = await ctx.db
+    .query("insights_daily")
+    .withIndex("by_report_date", (q: any) => q.eq("report_date", report_date))
+    .unique();
+  if (existing) {
+    await ctx.db.patch("insights_daily", existing._id, {
+      crimes: existing.crimes + (delta.crimes ?? 0),
+      arrests: existing.arrests + (delta.arrests ?? 0),
+      calls: existing.calls + (delta.calls ?? 0),
+      weighted_total: existing.weighted_total + (delta.weighted_total ?? 0),
+      weighted_violent: existing.weighted_violent + (delta.weighted_violent ?? 0),
+      weighted_property: existing.weighted_property + (delta.weighted_property ?? 0),
+      updated_at: NOW(),
+    });
+    return;
+  }
+  await ctx.db.insert("insights_daily", {
+    report_date,
+    crimes: delta.crimes ?? 0,
+    arrests: delta.arrests ?? 0,
+    calls: delta.calls ?? 0,
+    weighted_total: delta.weighted_total ?? 0,
+    weighted_violent: delta.weighted_violent ?? 0,
+    weighted_property: delta.weighted_property ?? 0,
+    updated_at: NOW(),
+  });
+}
+
+async function applyInsightsAreaDelta(
+  ctx: any,
+  report_date: string,
+  service_area: string,
+  delta: { crimes?: number; arrests?: number; calls?: number },
+) {
+  const existing = await ctx.db
+    .query("insights_area_daily")
+    .withIndex("by_report_date_and_service_area", (q: any) =>
+      q.eq("report_date", report_date).eq("service_area", service_area),
+    )
+    .unique();
+  if (existing) {
+    await ctx.db.patch("insights_area_daily", existing._id, {
+      crimes: existing.crimes + (delta.crimes ?? 0),
+      arrests: existing.arrests + (delta.arrests ?? 0),
+      calls: existing.calls + (delta.calls ?? 0),
+      updated_at: NOW(),
+    });
+    return;
+  }
+  await ctx.db.insert("insights_area_daily", {
+    report_date,
+    service_area,
+    crimes: delta.crimes ?? 0,
+    arrests: delta.arrests ?? 0,
+    calls: delta.calls ?? 0,
+    updated_at: NOW(),
+  });
+}
+
+async function applyInsightsZipDelta(
+  ctx: any,
+  report_date: string,
+  zip_code: string,
+  delta: { crime_score?: number; arrest_score?: number },
+) {
+  const existing = await ctx.db
+    .query("insights_zip_daily")
+    .withIndex("by_report_date_and_zip_code", (q: any) =>
+      q.eq("report_date", report_date).eq("zip_code", zip_code),
+    )
+    .unique();
+  if (existing) {
+    await ctx.db.patch("insights_zip_daily", existing._id, {
+      crime_score: existing.crime_score + (delta.crime_score ?? 0),
+      arrest_score: existing.arrest_score + (delta.arrest_score ?? 0),
+      updated_at: NOW(),
+    });
+    return;
+  }
+  await ctx.db.insert("insights_zip_daily", {
+    report_date,
+    zip_code,
+    crime_score: delta.crime_score ?? 0,
+    arrest_score: delta.arrest_score ?? 0,
+    updated_at: NOW(),
+  });
+}
+
+async function applyInsightsCrimeTypeDelta(
+  ctx: any,
+  report_date: string,
+  crime_type: string,
+  count: number,
+) {
+  const existing = await ctx.db
+    .query("insights_crime_type_daily")
+    .withIndex("by_report_date_and_crime_type", (q: any) =>
+      q.eq("report_date", report_date).eq("crime_type", crime_type),
+    )
+    .unique();
+  if (existing) {
+    await ctx.db.patch("insights_crime_type_daily", existing._id, {
+      count: existing.count + count,
+      updated_at: NOW(),
+    });
+    return;
+  }
+  await ctx.db.insert("insights_crime_type_daily", {
+    report_date,
+    crime_type,
+    count,
+    updated_at: NOW(),
+  });
+}
+
+async function applyCrimeInsightRollups(ctx: any, rows: CrimeInsert[]) {
+  const daily = new Map<
+    string,
+    {
+      crimes: number;
+      weighted_total: number;
+      weighted_violent: number;
+      weighted_property: number;
+    }
+  >();
+  const area = new Map<string, { report_date: string; service_area: string; crimes: number }>();
+  const zip = new Map<string, { report_date: string; zip_code: string; crime_score: number }>();
+  const crimeType = new Map<string, { report_date: string; crime_type: string; count: number }>();
+
+  for (const row of rows) {
+    const severity = getWeightedSeverity(row.crime_type, row.crime_against);
+    const dailyEntry = daily.get(row.report_date) ?? {
+      crimes: 0,
+      weighted_total: 0,
+      weighted_violent: 0,
+      weighted_property: 0,
+    };
+    dailyEntry.crimes += 1;
+    dailyEntry.weighted_total += severity;
+    if ((row.crime_against ?? "").toUpperCase() === "PERSON") {
+      dailyEntry.weighted_violent += severity;
+    } else {
+      dailyEntry.weighted_property += severity;
+    }
+    daily.set(row.report_date, dailyEntry);
+
+    const areaKey = `${row.report_date}|${row.service_area}`;
+    const areaEntry = area.get(areaKey) ?? {
+      report_date: row.report_date,
+      service_area: row.service_area,
+      crimes: 0,
+    };
+    areaEntry.crimes += 1;
+    area.set(areaKey, areaEntry);
+
+    if (hasUsableZip(row.zip_code)) {
+      const zipKey = `${row.report_date}|${row.zip_code}`;
+      const zipEntry = zip.get(zipKey) ?? {
+        report_date: row.report_date,
+        zip_code: row.zip_code,
+        crime_score: 0,
+      };
+      zipEntry.crime_score += 3;
+      zip.set(zipKey, zipEntry);
+    }
+
+    const crimeTypeKey = `${row.report_date}|${row.crime_type}`;
+    const crimeTypeEntry = crimeType.get(crimeTypeKey) ?? {
+      report_date: row.report_date,
+      crime_type: row.crime_type,
+      count: 0,
+    };
+    crimeTypeEntry.count += 1;
+    crimeType.set(crimeTypeKey, crimeTypeEntry);
+  }
+
+  for (const [report_date, delta] of daily.entries()) {
+    await applyInsightsDailyDelta(ctx, report_date, delta);
+  }
+  for (const delta of area.values()) {
+    await applyInsightsAreaDelta(ctx, delta.report_date, delta.service_area, {
+      crimes: delta.crimes,
+    });
+  }
+  for (const delta of zip.values()) {
+    await applyInsightsZipDelta(ctx, delta.report_date, delta.zip_code, {
+      crime_score: delta.crime_score,
+    });
+  }
+  for (const delta of crimeType.values()) {
+    await applyInsightsCrimeTypeDelta(ctx, delta.report_date, delta.crime_type, delta.count);
+  }
+}
+
+async function applyArrestInsightRollups(ctx: any, rows: ArrestInsert[]) {
+  const daily = new Map<string, { arrests: number }>();
+  const area = new Map<string, { report_date: string; service_area: string; arrests: number }>();
+  const zip = new Map<string, { report_date: string; zip_code: string; arrest_score: number }>();
+
+  for (const row of rows) {
+    const dailyEntry = daily.get(row.report_date) ?? { arrests: 0 };
+    dailyEntry.arrests += 1;
+    daily.set(row.report_date, dailyEntry);
+
+    const areaKey = `${row.report_date}|${row.service_area}`;
+    const areaEntry = area.get(areaKey) ?? {
+      report_date: row.report_date,
+      service_area: row.service_area,
+      arrests: 0,
+    };
+    areaEntry.arrests += 1;
+    area.set(areaKey, areaEntry);
+
+    if (hasUsableZip(row.zip_code)) {
+      const zipKey = `${row.report_date}|${row.zip_code}`;
+      const zipEntry = zip.get(zipKey) ?? {
+        report_date: row.report_date,
+        zip_code: row.zip_code,
+        arrest_score: 0,
+      };
+      zipEntry.arrest_score += 2;
+      zip.set(zipKey, zipEntry);
+    }
+  }
+
+  for (const [report_date, delta] of daily.entries()) {
+    await applyInsightsDailyDelta(ctx, report_date, delta);
+  }
+  for (const delta of area.values()) {
+    await applyInsightsAreaDelta(ctx, delta.report_date, delta.service_area, {
+      arrests: delta.arrests,
+    });
+  }
+  for (const delta of zip.values()) {
+    await applyInsightsZipDelta(ctx, delta.report_date, delta.zip_code, {
+      arrest_score: delta.arrest_score,
+    });
+  }
+}
+
+async function applyCallInsightRollups(
+  ctx: any,
+  rows: Array<{ response_date: string; service_area: string }>,
+  direction: 1 | -1 = 1,
+) {
+  const daily = new Map<string, { calls: number }>();
+  const area = new Map<string, { report_date: string; service_area: string; calls: number }>();
+
+  for (const row of rows) {
+    const report_date = responseDateOnly(row.response_date);
+    const dailyEntry = daily.get(report_date) ?? { calls: 0 };
+    dailyEntry.calls += direction;
+    daily.set(report_date, dailyEntry);
+
+    const areaKey = `${report_date}|${row.service_area}`;
+    const areaEntry = area.get(areaKey) ?? {
+      report_date,
+      service_area: row.service_area,
+      calls: 0,
+    };
+    areaEntry.calls += direction;
+    area.set(areaKey, areaEntry);
+  }
+
+  for (const [report_date, delta] of daily.entries()) {
+    await applyInsightsDailyDelta(ctx, report_date, delta);
+  }
+  for (const delta of area.values()) {
+    await applyInsightsAreaDelta(ctx, delta.report_date, delta.service_area, {
+      calls: delta.calls,
+    });
+  }
+}
+
 export const upsertCrimeBatch = internalMutation({
   args: { rows: v.array(v.any()), skip_existing_check: v.optional(v.boolean()) },
   handler: async (ctx, { rows, skip_existing_check }) => {
     let inserted = 0;
+    const insertedRows: CrimeInsert[] = [];
     const fastInsert = Boolean(skip_existing_check);
     for (const row of rows as CrimeInsert[]) {
       if (!fastInsert) {
@@ -116,6 +412,10 @@ export const upsertCrimeBatch = internalMutation({
       }
       await ctx.db.insert("crimes", { ...row, created_at: NOW() });
       inserted += 1;
+      insertedRows.push(row);
+    }
+    if (insertedRows.length > 0) {
+      await applyCrimeInsightRollups(ctx, insertedRows);
     }
     return inserted;
   },
@@ -125,6 +425,7 @@ export const upsertArrestBatch = internalMutation({
   args: { rows: v.array(v.any()), skip_existing_check: v.optional(v.boolean()) },
   handler: async (ctx, { rows, skip_existing_check }) => {
     let inserted = 0;
+    const insertedRows: ArrestInsert[] = [];
     const fastInsert = Boolean(skip_existing_check);
     const dedupedRows = Array.from(
       new Map(
@@ -169,6 +470,10 @@ export const upsertArrestBatch = internalMutation({
       }
       await ctx.db.insert("arrests", { ...row, created_at: NOW() });
       inserted += 1;
+      insertedRows.push(row);
+    }
+    if (insertedRows.length > 0) {
+      await applyArrestInsightRollups(ctx, insertedRows);
     }
     return inserted;
   },
@@ -178,6 +483,7 @@ export const upsertCallBatch = internalMutation({
   args: { rows: v.array(v.any()), skip_existing_check: v.optional(v.boolean()) },
   handler: async (ctx, { rows, skip_existing_check }) => {
     let inserted = 0;
+    const insertedRows: CallInsert[] = [];
     const fastInsert = Boolean(skip_existing_check);
     for (const row of rows as CallInsert[]) {
       if (!fastInsert) {
@@ -188,6 +494,8 @@ export const upsertCallBatch = internalMutation({
           )
           .first();
         if (existing) {
+          const oldDate = responseDateOnly(existing.response_date);
+          const nextDate = responseDateOnly(row.response_date);
           await ctx.db.patch(existing._id, {
             response_date: row.response_date,
             priority: row.priority,
@@ -200,11 +508,27 @@ export const upsertCallBatch = internalMutation({
             disposition_type: row.disposition_type,
             postal_code: row.postal_code,
           });
+          if (oldDate !== nextDate || existing.service_area !== row.service_area) {
+            await applyCallInsightRollups(
+              ctx,
+              [{ response_date: existing.response_date, service_area: existing.service_area }],
+              -1,
+            );
+            await applyCallInsightRollups(
+              ctx,
+              [{ response_date: row.response_date, service_area: row.service_area }],
+              1,
+            );
+          }
           continue;
         }
       }
       await ctx.db.insert("calls_for_service", { ...row, created_at: NOW() });
       inserted += 1;
+      insertedRows.push(row);
+    }
+    if (insertedRows.length > 0) {
+      await applyCallInsightRollups(ctx, insertedRows);
     }
     return inserted;
   },
@@ -1254,6 +1578,252 @@ export const getIngestRuns = query({
   args: {},
   handler: async (ctx) => {
     return await ctx.db.query("ingest_runs").withIndex("by_updated_at").order("desc").take(12);
+  },
+});
+
+export const getInsightRollupStatus = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const [daily, area, zip, crimeType] = await Promise.all([
+      ctx.db.query("insights_daily").first(),
+      ctx.db.query("insights_area_daily").first(),
+      ctx.db.query("insights_zip_daily").first(),
+      ctx.db.query("insights_crime_type_daily").first(),
+    ]);
+    return {
+      has_daily: Boolean(daily),
+      has_area: Boolean(area),
+      has_zip: Boolean(zip),
+      has_crime_type: Boolean(crimeType),
+    };
+  },
+});
+
+export const getCrimesPageForInsightRollups = internalQuery({
+  args: { cursor: v.optional(v.string()), pageSize: v.number() },
+  handler: async (ctx, { cursor, pageSize }) => {
+    return await ctx.db
+      .query("crimes")
+      .withIndex("by_report_date")
+      .paginate({ cursor: cursor ?? null, numItems: pageSize });
+  },
+});
+
+export const getArrestsPageForInsightRollups = internalQuery({
+  args: { cursor: v.optional(v.string()), pageSize: v.number() },
+  handler: async (ctx, { cursor, pageSize }) => {
+    return await ctx.db
+      .query("arrests")
+      .withIndex("by_report_date")
+      .paginate({ cursor: cursor ?? null, numItems: pageSize });
+  },
+});
+
+export const getCallsPageForInsightRollups = internalQuery({
+  args: { cursor: v.optional(v.string()), pageSize: v.number() },
+  handler: async (ctx, { cursor, pageSize }) => {
+    return await ctx.db
+      .query("calls_for_service")
+      .withIndex("by_response_date")
+      .paginate({ cursor: cursor ?? null, numItems: pageSize });
+  },
+});
+
+export const applyCrimeInsightRollupPage = internalMutation({
+  args: { rows: v.array(v.any()) },
+  handler: async (ctx, { rows }) => {
+    await applyCrimeInsightRollups(ctx, rows as CrimeInsert[]);
+    return rows.length;
+  },
+});
+
+export const applyArrestInsightRollupPage = internalMutation({
+  args: { rows: v.array(v.any()) },
+  handler: async (ctx, { rows }) => {
+    await applyArrestInsightRollups(ctx, rows as ArrestInsert[]);
+    return rows.length;
+  },
+});
+
+export const applyCallInsightRollupPage = internalMutation({
+  args: { rows: v.array(v.any()) },
+  handler: async (ctx, { rows }) => {
+    await applyCallInsightRollups(
+      ctx,
+      (rows as CallInsert[]).map((row) => ({
+        response_date: row.response_date,
+        service_area: row.service_area,
+      })),
+    );
+    return rows.length;
+  },
+});
+
+export const getInsightsDailyIdsPage = internalQuery({
+  args: { pageSize: v.number() },
+  handler: async (ctx, { pageSize }) => {
+    return (await ctx.db.query("insights_daily").take(pageSize)).map((doc) => doc._id);
+  },
+});
+
+export const getInsightsAreaIdsPage = internalQuery({
+  args: { pageSize: v.number() },
+  handler: async (ctx, { pageSize }) => {
+    return (await ctx.db.query("insights_area_daily").take(pageSize)).map((doc) => doc._id);
+  },
+});
+
+export const getInsightsZipIdsPage = internalQuery({
+  args: { pageSize: v.number() },
+  handler: async (ctx, { pageSize }) => {
+    return (await ctx.db.query("insights_zip_daily").take(pageSize)).map((doc) => doc._id);
+  },
+});
+
+export const getInsightsCrimeTypeIdsPage = internalQuery({
+  args: { pageSize: v.number() },
+  handler: async (ctx, { pageSize }) => {
+    return (await ctx.db.query("insights_crime_type_daily").take(pageSize)).map((doc) => doc._id);
+  },
+});
+
+export const deleteInsightsDailyByIds = internalMutation({
+  args: { ids: v.array(v.id("insights_daily")) },
+  handler: async (ctx, { ids }) => {
+    for (const id of ids) {
+      await ctx.db.delete("insights_daily", id);
+    }
+    return ids.length;
+  },
+});
+
+export const deleteInsightsAreaByIds = internalMutation({
+  args: { ids: v.array(v.id("insights_area_daily")) },
+  handler: async (ctx, { ids }) => {
+    for (const id of ids) {
+      await ctx.db.delete("insights_area_daily", id);
+    }
+    return ids.length;
+  },
+});
+
+export const deleteInsightsZipByIds = internalMutation({
+  args: { ids: v.array(v.id("insights_zip_daily")) },
+  handler: async (ctx, { ids }) => {
+    for (const id of ids) {
+      await ctx.db.delete("insights_zip_daily", id);
+    }
+    return ids.length;
+  },
+});
+
+export const deleteInsightsCrimeTypeByIds = internalMutation({
+  args: { ids: v.array(v.id("insights_crime_type_daily")) },
+  handler: async (ctx, { ids }) => {
+    for (const id of ids) {
+      await ctx.db.delete("insights_crime_type_daily", id);
+    }
+    return ids.length;
+  },
+});
+
+export const rebuildInsightRollups = action({
+  args: {},
+  handler: async (ctx) => {
+    const pageSize = 500;
+    type RollupPage<T> = {
+      page: T[];
+      isDone: boolean;
+      continueCursor: string;
+    };
+
+    while (true) {
+      const ids = await ctx.runQuery(internal.ingest.getInsightsDailyIdsPage, { pageSize });
+      if (ids.length === 0) break;
+      await ctx.runMutation(internal.ingest.deleteInsightsDailyByIds, { ids });
+    }
+    while (true) {
+      const ids = await ctx.runQuery(internal.ingest.getInsightsAreaIdsPage, { pageSize });
+      if (ids.length === 0) break;
+      await ctx.runMutation(internal.ingest.deleteInsightsAreaByIds, { ids });
+    }
+    while (true) {
+      const ids = await ctx.runQuery(internal.ingest.getInsightsZipIdsPage, { pageSize });
+      if (ids.length === 0) break;
+      await ctx.runMutation(internal.ingest.deleteInsightsZipByIds, { ids });
+    }
+    while (true) {
+      const ids = await ctx.runQuery(internal.ingest.getInsightsCrimeTypeIdsPage, { pageSize });
+      if (ids.length === 0) break;
+      await ctx.runMutation(internal.ingest.deleteInsightsCrimeTypeByIds, { ids });
+    }
+
+    let crimeCursor: string | null = null;
+    let crimeRows = 0;
+    while (true) {
+      const page: RollupPage<CrimeInsert> = await ctx.runQuery(
+        internal.ingest.getCrimesPageForInsightRollups,
+        {
+        cursor: crimeCursor ?? undefined,
+        pageSize,
+        },
+      );
+      if (page.page.length === 0) break;
+      await ctx.runMutation(internal.ingest.applyCrimeInsightRollupPage, {
+        rows: page.page,
+      });
+      crimeRows += page.page.length;
+      if (page.isDone) break;
+      crimeCursor = page.continueCursor;
+    }
+
+    let arrestCursor: string | null = null;
+    let arrestRows = 0;
+    while (true) {
+      const page: RollupPage<ArrestInsert> = await ctx.runQuery(
+        internal.ingest.getArrestsPageForInsightRollups,
+        {
+        cursor: arrestCursor ?? undefined,
+        pageSize,
+        },
+      );
+      if (page.page.length === 0) break;
+      await ctx.runMutation(internal.ingest.applyArrestInsightRollupPage, {
+        rows: page.page,
+      });
+      arrestRows += page.page.length;
+      if (page.isDone) break;
+      arrestCursor = page.continueCursor;
+    }
+
+    let callCursor: string | null = null;
+    let callRows = 0;
+    while (true) {
+      const page: RollupPage<CallInsert> = await ctx.runQuery(
+        internal.ingest.getCallsPageForInsightRollups,
+        {
+        cursor: callCursor ?? undefined,
+        pageSize,
+        },
+      );
+      if (page.page.length === 0) break;
+      await ctx.runMutation(internal.ingest.applyCallInsightRollupPage, {
+        rows: page.page,
+      });
+      callRows += page.page.length;
+      if (page.isDone) break;
+      callCursor = page.continueCursor;
+    }
+
+    await ctx.runMutation(internal.ingest.clearStatsCache, {});
+    await ctx.runAction(api.cache.refreshAnalyticsCaches, {});
+
+    return {
+      ok: true,
+      crimeRows,
+      arrestRows,
+      callRows,
+    };
   },
 });
 
