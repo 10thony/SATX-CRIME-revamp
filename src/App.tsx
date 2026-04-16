@@ -768,13 +768,15 @@ function ConnectedHome() {
   )
   const insightTrendChartData = useMemo(
     () => {
-      const baseRows = (insights?.daily_combined ?? []).map(([date, totals]: [string, InsightDailyTotals]) => ({
+      const baseRows: Array<{ date: string; crimes: number; arrests: number }> = (
+        insights?.daily_combined ?? []
+      ).map(([date, totals]: [string, InsightDailyTotals]) => ({
         date: date.slice(5),
         crimes: totals.crimes,
         arrests: totals.arrests,
-      })),
-      crimeMa = movingAverage(baseRows.map((row) => row.crimes), 7),
-      arrestMa = movingAverage(baseRows.map((row) => row.arrests), 7)
+      }))
+      const crimeMa = movingAverage(baseRows.map((row) => row.crimes), 7)
+      const arrestMa = movingAverage(baseRows.map((row) => row.arrests), 7)
       return baseRows.map((row, index) => ({
         ...row,
         crimesMa7: crimeMa[index],
@@ -1053,11 +1055,9 @@ function ConnectedHome() {
       {activeJobsBar}
       <div className="app-header">
         <div className="app-brand-block">
-          <p className="app-kicker">Data Bulletin Room</p>
+          <p className="app-kicker">Alamo Tech Collective</p>
           <h1 className="app-title">San Antonio Public Safety Insights</h1>
-          <p className="app-subtitle">
-            Convex live cache + analytics parity with legacy SATX Data.
-          </p>
+          <p className="app-subtitle"></p>
         </div>
         <div className="app-stamp">Filed<br />{currentDateLabel}</div>
       </div>

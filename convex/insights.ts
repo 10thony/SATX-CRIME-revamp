@@ -74,6 +74,20 @@ type CachedCombinedPayload = {
   expires_at: number;
 };
 
+function hasArrayField(payload: unknown, key: string): boolean {
+  if (!payload || typeof payload !== "object") return false;
+  const value = (payload as Record<string, unknown>)[key];
+  return Array.isArray(value);
+}
+
+function isUsableCombinedPayload(payload: unknown): payload is InsightPayload {
+  return (
+    hasArrayField(payload, "hourly_pattern") &&
+    hasArrayField(payload, "daily_combined") &&
+    hasArrayField(payload, "area_analysis")
+  );
+}
+
 function dateOnly(value: string): string {
   return value.split(" ")[0] ?? value;
 }
@@ -207,8 +221,12 @@ function findings(insight: InsightPayload): {
   }
 
   if (Array.isArray(insight.trending_crimes)) {
-    const positiveMoves = insight.trending_crimes.filter((c) => typeof c.change === "number" && c.change <= -20);
-    const concerningMoves = insight.trending_crimes.filter((c) => typeof c.change === "number" && c.change >= 25);
+    const positiveMoves = insight.trending_crimes.filter(
+      (c): c is TrendingCrime & { change: number } => typeof c.change === "number" && c.change <= -20,
+    );
+    const concerningMoves = insight.trending_crimes.filter(
+      (c): c is TrendingCrime & { change: number } => typeof c.change === "number" && c.change >= 25,
+    );
     for (const trend of positiveMoves.slice(0, 3)) {
       safeAdd(
         "improvements",
@@ -265,11 +283,12 @@ export const getCombinedInsights = query({
   args: { days: v.number() },
   handler: async (ctx, { days }) => {
     const cacheKey = `combined:${days}`;
+    const now = Date.now();
     const cached = await ctx.db
       .query("stats_cache")
       .withIndex("by_cache_key", (q) => q.eq("cache_key", cacheKey))
       .unique();
-    if (cached) {
+    if (cached && cached.expires_at > now && isUsableCombinedPayload(cached.payload)) {
       return cached.payload;
     }
 
@@ -461,7 +480,11 @@ export const getCombinedInsights = query({
         daily_rate: Number(dailyCrimeRate.toFixed(1)),
       },
       daily_combined: [...byDate.entries()].sort((a, b) => a[0].localeCompare(b[0])),
-      key_findings: { improvements: [], concerns: [], overview: [] },
+      key_findings: {
+        improvements: [] as InsightFinding[],
+        concerns: [] as InsightFinding[],
+        overview: [] as InsightFinding[],
+      },
     };
 
     insight.key_findings = findings(insight);
