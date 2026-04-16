@@ -61,11 +61,27 @@ type InsightPayload = {
   total_crimes: number;
   total_arrests: number;
   total_calls: number;
+  daily_crime_rate: number;
+  daily_arrest_rate: number;
   arrest_rate: number;
   area_analysis: Array<[string, InsightAreaTotals]>;
+  hourly_pattern: Array<[string, number]>;
+  high_risk_zips: Array<[string, number]>;
   trending_crimes: TrendingCrime[];
+  safety_score: number;
   safety_components: {
     crime_severity_index: number;
+    violent_csi?: number;
+    property_csi?: number;
+    recent_trend?: number;
+    total_crimes?: number;
+    daily_rate?: number;
+  };
+  daily_combined: Array<[string, { crimes: number; arrests: number; calls: number }]>;
+  key_findings: {
+    improvements: InsightFinding[];
+    concerns: InsightFinding[];
+    overview: InsightFinding[];
   };
 };
 
