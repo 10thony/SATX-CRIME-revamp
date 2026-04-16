@@ -1,13 +1,13 @@
 @import 'tailwindcss';
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-@import "@fontsource-variable/geist";
+@import url('https://fonts.googleapis.com/css2?family=Archivo+Black&family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,700&display=swap');
 
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-    --font-heading: var(--font-sans);
-    --font-sans: 'Geist Variable', sans-serif;
+    --font-heading: 'Archivo Black', ui-sans-serif, system-ui, sans-serif;
+    --font-sans: 'Newsreader', ui-serif, Georgia, serif;
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -49,38 +49,48 @@
 }
 
 :root {
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.708 0 0);
-    --chart-1: oklch(0.64 0.22 41);
-    --chart-2: oklch(0.6 0.12 184);
-    --chart-3: oklch(0.4 0.07 227);
-    --chart-4: oklch(0.83 0.19 84);
-    --chart-5: oklch(0.77 0.19 70);
-    --radius: 0.625rem;
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
+    /* Brutalist Bulletin (/8) — insights_style8.html + inprogress.txt */
+    --bulletin-paper: #f4efe6;
+    --bulletin-ink: #111111;
+    --bulletin-red: #d72638;
+    --bulletin-concrete: #b8b1a7;
+    --bulletin-yellow: #ffd23f;
+    --bulletin-white: #fffaf2;
+    --bulletin-gray: #e2ddd4;
+    --bulletin-green: #166534;
+
+    --background: var(--bulletin-paper);
+    --foreground: var(--bulletin-ink);
+    --card: var(--bulletin-white);
+    --card-foreground: var(--bulletin-ink);
+    --popover: var(--bulletin-white);
+    --popover-foreground: var(--bulletin-ink);
+    --primary: var(--bulletin-ink);
+    --primary-foreground: var(--bulletin-white);
+    --secondary: var(--bulletin-yellow);
+    --secondary-foreground: var(--bulletin-ink);
+    --muted: color-mix(in oklab, var(--bulletin-concrete) 35%, var(--bulletin-paper));
+    --muted-foreground: color-mix(in oklab, var(--bulletin-ink) 62%, var(--bulletin-concrete));
+    --accent: var(--bulletin-gray);
+    --accent-foreground: var(--bulletin-ink);
+    --destructive: var(--bulletin-red);
+    --border: color-mix(in oklab, var(--bulletin-ink) 18%, transparent);
+    --input: color-mix(in oklab, var(--bulletin-ink) 22%, var(--bulletin-white));
+    --ring: var(--bulletin-ink);
+    --chart-1: var(--bulletin-red);
+    --chart-2: var(--bulletin-yellow);
+    --chart-3: var(--bulletin-ink);
+    --chart-4: var(--bulletin-concrete);
+    --chart-5: var(--bulletin-green);
+    --radius: 0.35rem;
+    --sidebar: var(--bulletin-white);
+    --sidebar-foreground: var(--bulletin-ink);
+    --sidebar-primary: var(--bulletin-ink);
+    --sidebar-primary-foreground: var(--bulletin-white);
+    --sidebar-accent: var(--bulletin-gray);
+    --sidebar-accent-foreground: var(--bulletin-ink);
+    --sidebar-border: color-mix(in oklab, var(--bulletin-ink) 16%, transparent);
+    --sidebar-ring: var(--bulletin-ink);
 }
 
 .dark {
@@ -121,10 +131,60 @@
   * {
     @apply border-border outline-ring/50;
     }
-  body {
-    @apply bg-background text-foreground;
-    }
   html {
     @apply font-sans;
+    }
+  body {
+    @apply bg-background text-foreground;
+    background-image: linear-gradient(
+      180deg,
+      color-mix(in oklab, var(--bulletin-yellow) 16%, transparent),
+      transparent 18%
+    );
+    font-family: 'Newsreader', ui-serif, Georgia, serif;
+    font-optical-sizing: auto;
+    }
+  h1 {
+    font-family: 'Archivo Black', ui-sans-serif, system-ui, sans-serif;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    }
+  .bg-card h3 {
+    font-family: 'Archivo Black', ui-sans-serif, system-ui, sans-serif;
+    font-weight: 400;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    }
+  [data-slot='button'][data-variant='default']:not(:disabled) {
+    box-shadow: 4px 4px 0 var(--bulletin-ink);
+    }
+  [data-slot='button'][data-variant='outline']:not(:disabled) {
+    border-color: var(--bulletin-ink);
+    border-width: 2px;
+    background-color: var(--bulletin-white);
+    box-shadow: 4px 4px 0 color-mix(in oklab, var(--bulletin-ink) 22%, transparent);
+    }
+  .rounded-xl.border.bg-card {
+    border-color: var(--bulletin-ink);
+    border-width: 2px;
+    box-shadow: 10px 10px 0 color-mix(in oklab, var(--bulletin-ink) 14%, transparent);
+    }
+  .overflow-auto.rounded.border {
+    border-color: var(--bulletin-ink);
+    border-width: 2px;
+    background-color: var(--bulletin-white);
+    box-shadow: 6px 6px 0 color-mix(in oklab, var(--bulletin-ink) 12%, transparent);
+    }
+  .overflow-auto.rounded.border thead {
+    border-bottom: 2px dashed color-mix(in oklab, var(--bulletin-ink) 22%, transparent);
+    }
+  .overflow-auto.rounded.border th {
+    font-family: 'Archivo Black', ui-sans-serif, system-ui, sans-serif;
+    font-size: 0.72rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    }
+  .overflow-auto.rounded.border td {
+    border-bottom: 2px dashed color-mix(in oklab, var(--bulletin-ink) 20%, transparent);
     }
 }
