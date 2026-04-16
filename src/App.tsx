@@ -19,6 +19,7 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  Line,
   Pie,
   PieChart,
   XAxis,
@@ -63,6 +64,29 @@ type Page =
   | 'calls'
 
 type PaginationItem = number | 'ellipsis'
+
+type InsightAreaTotals = {
+  crimes: number
+  arrests: number
+  calls: number
+}
+
+type InsightDailyTotals = {
+  crimes: number
+  arrests: number
+}
+
+type InsightFinding = {
+  type: string
+  text: string
+}
+
+type TrendingCrimeRow = {
+  type: string
+  recent: number
+  previous: number | null
+  change: number | null
+}
 
 function mapFillColor(count: number, minCount: number, maxCount: number): string {
   if (maxCount <= minCount) return '#facc15'
@@ -119,6 +143,24 @@ function formatStat(value: number, maximumFractionDigits = 1): string {
 
 function formatPercent(value: number, maximumFractionDigits = 1): string {
   return `${formatStat(value, maximumFractionDigits)}%`
+}
+
+function movingAverage(values: number[], windowSize = 7): Array<number | null> {
+  if (windowSize <= 1) return values
+  const result: Array<number | null> = []
+  let rollingSum = 0
+  for (let i = 0; i < values.length; i += 1) {
+    rollingSum += values[i] ?? 0
+    if (i >= windowSize) {
+      rollingSum -= values[i - windowSize] ?? 0
+    }
+    if (i >= windowSize - 1) {
+      result.push(Number((rollingSum / windowSize).toFixed(1)))
+    } else {
+      result.push(null)
+    }
+  }
+  return result
 }
 
 function DataTable({
@@ -225,6 +267,14 @@ const severityPalette = [
   'var(--color-chart-4)',
   'var(--color-chart-5)',
 ]
+
+const ingestSourceLabels: Record<string, string> = {
+  crimes: 'Crimes Refresh',
+  arrests: 'Arrests Refresh',
+  calls: 'Calls Refresh',
+  crimes_backfill: 'Crimes Backfill',
+  arrests_backfill: 'Arrests Backfill',
+}
 
 function ConnectedHome() {
   const [page, setPage] = useState<Page>('insights')
@@ -348,8 +398,8 @@ function ConnectedHome() {
   const topKpi = insights
     ? [
         ['Total Incidents', insights.total_incidents],
-        ['Daily Crime Rate', insights.safety_components.daily_rate],
-        ['Daily Arrests', Number((insights.total_arrests / days).toFixed(1))],
+        ['Daily Crime Rate', insights.daily_crime_rate ?? insights.safety_components.daily_rate],
+        ['Daily Arrests', insights.daily_arrest_rate ?? Number((insights.total_arrests / days).toFixed(1))],
         ['Clearance Rate', `${insights.arrest_rate.toFixed(1)}%`],
       ]
     : []
@@ -663,14 +713,18 @@ function ConnectedHome() {
       {
         id: 'crime-rate' as const,
         label: 'Crime Rate',
-        value: formatStat(insights.safety_components.daily_rate, 1),
+        value: formatStat(insights.daily_crime_rate ?? insights.safety_components.daily_rate, 1),
         tone: 'ink',
         note: `${formatStat(insights.total_crimes, 0)} crime reports across the active range`,
+        trend: ((multi?.[days]?.crime_rate_trend as number | undefined) ?? 0),
+        trendLabel: `Rate ${((multi?.[days]?.crime_rate_trend as number | undefined) ?? 0) >= 0 ? 'up' : 'down'} ${formatPercent(
+          Math.abs((multi?.[days]?.crime_rate_trend as number | undefined) ?? 0),
+        )} vs prior window`,
       },
       {
         id: 'arrests' as const,
         label: 'Daily Arrests',
-        value: formatStat(insights.total_arrests / Math.max(days, 1), 1),
+        value: formatStat(insights.daily_arrest_rate ?? insights.total_arrests / Math.max(days, 1), 1),
         tone: 'gray',
         note: `${formatStat(insights.total_arrests, 0)} arrests logged in the same period`,
       },
@@ -692,15 +746,19 @@ function ConnectedHome() {
         return {
           period,
           incidents: snapshot ? snapshot.total_incidents / period : 0,
-          crimeRate: snapshot?.safety_components?.daily_rate ?? 0,
-          arrests: snapshot ? snapshot.total_arrests / period : 0,
+          crimeRate: snapshot?.daily_crime_rate ?? snapshot?.safety_components?.daily_rate ?? 0,
+          crimeRateTrend: snapshot?.crime_rate_trend ?? 0,
+          arrests: snapshot?.daily_arrest_rate ?? (snapshot ? snapshot.total_arrests / period : 0),
+          clearance: snapshot?.arrest_rate ?? 0,
+          csi: snapshot?.safety_components?.crime_severity_index ?? 0,
+          csiTrend: snapshot?.csi_trend ?? 0,
         }
       }),
     [multi],
   )
   const insightAreaChartData = useMemo(
     () =>
-      (insights?.area_analysis ?? []).slice(0, 6).map(([area, totals]: [string, any]) => ({
+      (insights?.area_analysis ?? []).slice(0, 6).map(([area, totals]: [string, InsightAreaTotals]) => ({
         area,
         crimes: totals.crimes,
         arrests: totals.arrests,
@@ -709,11 +767,27 @@ function ConnectedHome() {
     [insights],
   )
   const insightTrendChartData = useMemo(
-    () =>
-      (insights?.daily_combined ?? []).map(([date, totals]: [string, any]) => ({
+    () => {
+      const baseRows = (insights?.daily_combined ?? []).map(([date, totals]: [string, InsightDailyTotals]) => ({
         date: date.slice(5),
         crimes: totals.crimes,
         arrests: totals.arrests,
+      })),
+      crimeMa = movingAverage(baseRows.map((row) => row.crimes), 7),
+      arrestMa = movingAverage(baseRows.map((row) => row.arrests), 7)
+      return baseRows.map((row, index) => ({
+        ...row,
+        crimesMa7: crimeMa[index],
+        arrestsMa7: arrestMa[index],
+      }))
+    },
+    [insights],
+  )
+  const insightHourlyChartData = useMemo(
+    () =>
+      (insights?.hourly_pattern ?? []).map(([hour, count]: [string, number]) => ({
+        hour: `${Number(hour)}:00`,
+        calls: count,
       })),
     [insights],
   )
@@ -725,21 +799,12 @@ function ConnectedHome() {
       })),
     [insights],
   )
-  const insightFindings = useMemo(
-    () => [
-      ...(insights?.key_findings?.improvements ?? []).slice(0, 2).map((finding: any) => ({
-        kind: 'improvement',
-        text: finding.text,
-      })),
-      ...(insights?.key_findings?.concerns ?? []).slice(0, 2).map((finding: any) => ({
-        kind: 'concern',
-        text: finding.text,
-      })),
-      ...(insights?.key_findings?.overview ?? []).slice(0, 1).map((finding: any) => ({
-        kind: 'overview',
-        text: finding.text,
-      })),
-    ],
+  const insightFindingsByType = useMemo(
+    () => ({
+      improvements: (insights?.key_findings?.improvements ?? []).slice(0, 5),
+      concerns: (insights?.key_findings?.concerns ?? []).slice(0, 5),
+      overview: (insights?.key_findings?.overview ?? []).slice(0, 5),
+    }),
     [insights],
   )
   const hasTrendingComparison =
@@ -754,14 +819,6 @@ function ConnectedHome() {
   const crimesListLoading = wantsCrimesList && crimes === undefined
   const arrestsListLoading = wantsArrestsList && arrests === undefined
   const callsListLoading = wantsCallsList && calls === undefined
-
-  const ingestSourceLabels: Record<string, string> = {
-    crimes: 'Crimes Refresh',
-    arrests: 'Arrests Refresh',
-    calls: 'Calls Refresh',
-    crimes_backfill: 'Crimes Backfill',
-    arrests_backfill: 'Arrests Backfill',
-  }
 
   const ingestProgressRows = useMemo(() => {
     return Object.entries(ingestSourceLabels).map(([source, label]) => {
@@ -1098,17 +1155,21 @@ function ConnectedHome() {
                   <thead>
                     <tr>
                       <th>Type</th>
-                      <th>{hasTrendingComparison ? 'Now' : 'Count'}</th>
+                      <th>{hasTrendingComparison ? 'Last 30' : 'Count'}</th>
+                      {hasTrendingComparison ? <th>Previous 30</th> : null}
                       {hasTrendingComparison ? <th>Change</th> : null}
                     </tr>
                   </thead>
                   <tbody>
-                    {(insights?.trending_crimes ?? []).slice(0, 6).map((crime: any) => (
+                    {(insights?.trending_crimes ?? []).slice(0, 6).map((crime: TrendingCrimeRow) => (
                       <tr key={crime.type}>
                         <td>{crime.type}</td>
                         <td>
                           <strong>{formatStat(crime.recent, 0)}</strong>
                         </td>
+                        {hasTrendingComparison ? (
+                          <td>{typeof crime.previous === 'number' ? formatStat(crime.previous, 0) : '-'}</td>
+                        ) : null}
                         {hasTrendingComparison ? (
                           <td
                             className={
@@ -1185,6 +1246,14 @@ function ConnectedHome() {
                     </td>
                   ))}
                 </tr>
+                <tr>
+                  <td>Clearance</td>
+                  {insightPeriodRows.map((row) => (
+                    <td key={`clearance-${row.period}`}>
+                      <strong>{formatPercent(row.clearance, 1)}</strong>
+                    </td>
+                  ))}
+                </tr>
               </tbody>
             </table>
           </section>
@@ -1197,10 +1266,17 @@ function ConnectedHome() {
               </div>
             </div>
             <div className="bulletin-stat-stack">
-              <div className="bulletin-stat">
-                <span>30 day CSI</span>
-                <strong>{formatStat(multi?.[30]?.safety_components?.crime_severity_index ?? 0, 1)}</strong>
-              </div>
+              {insightPeriodRows.map((row) => (
+                <div className="bulletin-stat" key={`csi-period-${row.period}`}>
+                  <span>{row.period} day CSI</span>
+                  <div className="bulletin-stat-value">
+                    <strong>{formatStat(row.csi, 1)}</strong>
+                    <em className={row.csiTrend >= 0 ? 'bulletin-up' : 'bulletin-down'}>
+                      {row.period === 90 ? 'internal trend' : `vs ${row.period + 30}d`} {formatPercent(Math.abs(row.csiTrend), 1)}
+                    </em>
+                  </div>
+                </div>
+              ))}
               <div className="bulletin-stat">
                 <span>Violent CSI</span>
                 <strong>{formatStat(insights?.safety_components?.violent_csi ?? 0, 1)}</strong>
@@ -1209,6 +1285,11 @@ function ConnectedHome() {
                 <span>Property CSI</span>
                 <strong>{formatStat(insights?.safety_components?.property_csi ?? 0, 1)}</strong>
               </div>
+            </div>
+            <div className="bulletin-methodology">
+              <h3>Methodology</h3>
+              <p>Based on US federal sentencing guidance and weighted crime severity.</p>
+              <p>CSI values are normalized per 100,000 population and annualized.</p>
             </div>
           </section>
 
@@ -1219,21 +1300,43 @@ function ConnectedHome() {
                 <span>Selected notes</span>
               </div>
             </div>
-            <div className="bulletin-findings">
-              {insightFindings.length > 0 ? (
-                insightFindings.map((finding, index) => (
-                  <div
-                    key={`${finding.kind}-${index}`}
-                    className={`bulletin-finding ${
-                      finding.kind === 'concern' ? 'bulletin-finding--dark' : ''
-                    }`}
-                  >
-                    {finding.text}
-                  </div>
-                ))
-              ) : (
-                <div className="bulletin-finding">No findings have been generated for this snapshot yet.</div>
-              )}
+            <div className="bulletin-findings-grid">
+              <div className="bulletin-findings-column">
+                <h4>Improvements</h4>
+                {(insightFindingsByType.improvements ?? []).length > 0 ? (
+                  insightFindingsByType.improvements.map((finding: InsightFinding, index: number) => (
+                    <div key={`improvement-${index}`} className="bulletin-finding bulletin-finding--improvement">
+                      {finding.text}
+                    </div>
+                  ))
+                ) : (
+                  <div className="bulletin-finding">No positive shifts flagged in this window.</div>
+                )}
+              </div>
+              <div className="bulletin-findings-column">
+                <h4>Concerns</h4>
+                {(insightFindingsByType.concerns ?? []).length > 0 ? (
+                  insightFindingsByType.concerns.map((finding: InsightFinding, index: number) => (
+                    <div key={`concern-${index}`} className="bulletin-finding bulletin-finding--dark">
+                      {finding.text}
+                    </div>
+                  ))
+                ) : (
+                  <div className="bulletin-finding">No high-risk concerns exceeded thresholds.</div>
+                )}
+              </div>
+              <div className="bulletin-findings-column">
+                <h4>Overview</h4>
+                {(insightFindingsByType.overview ?? []).length > 0 ? (
+                  insightFindingsByType.overview.map((finding: InsightFinding, index: number) => (
+                    <div key={`overview-${index}`} className="bulletin-finding bulletin-finding--overview">
+                      {finding.text}
+                    </div>
+                  ))
+                ) : (
+                  <div className="bulletin-finding">Overview signals are still loading.</div>
+                )}
+              </div>
             </div>
           </section>
 
@@ -1273,6 +1376,8 @@ function ConnectedHome() {
                   fillOpacity={0.1}
                   strokeWidth={3}
                 />
+                <Line type="monotone" dataKey="crimesMa7" stroke="#9f1239" strokeWidth={2} dot={false} />
+                <Line type="monotone" dataKey="arrestsMa7" stroke="#6b7280" strokeWidth={2} dot={false} />
               </AreaChart>
             </ChartContainer>
           </section>
@@ -1305,6 +1410,27 @@ function ConnectedHome() {
             </ChartContainer>
           </section>
 
+          <section className="bulletin-card span-5 bulletin-chart-card tilt-soft">
+            <div className="bulletin-head">
+              <div>
+                <h2>Hourly Pulse</h2>
+                <span>Call volume by hour of day</span>
+              </div>
+            </div>
+            <ChartContainer
+              className="bulletin-chart"
+              config={{ calls: { label: 'Call Volume', color: '#8b5cf6' } }}
+            >
+              <BarChart data={insightHourlyChartData}>
+                <CartesianGrid vertical={false} strokeDasharray="4 4" />
+                <XAxis dataKey="hour" tickLine={false} axisLine={false} minTickGap={14} />
+                <YAxis allowDecimals={false} />
+                <ChartTooltip content={<ChartTooltipContent />} />
+                <Bar dataKey="calls" fill="#8b5cf6" radius={2} />
+              </BarChart>
+            </ChartContainer>
+          </section>
+
           <section className="bulletin-card span-12 bulletin-chart-card gray tilt-soft">
             <div className="bulletin-head">
               <div>
@@ -1323,7 +1449,7 @@ function ConnectedHome() {
                   <YAxis dataKey="zip" type="category" width={84} tickLine={false} axisLine={false} />
                   <ChartTooltip content={<ChartTooltipContent />} />
                   <Bar dataKey="score" fill="#d72638" radius={4}>
-                    {insightZipChartData.map((entry: any, index: number) => (
+                    {insightZipChartData.map((entry: { zip: string; score: number }, index: number) => (
                       <Cell
                         key={`${entry.zip}-${index}`}
                         fill={['#d72638', '#ef4444', '#ff7b54', '#ffd23f', '#b8b1a7'][index] ?? '#d72638'}

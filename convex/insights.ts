@@ -23,6 +23,7 @@ type InsightsAreaDailyDoc = {
   service_area: string;
   crimes: number;
   arrests: number;
+  calls: number;
 };
 
 type InsightsZipDailyDoc = {
@@ -36,6 +37,41 @@ type InsightsCrimeTypeDailyDoc = {
   report_date: string;
   crime_type: string;
   count: number;
+};
+
+type InsightsCallDoc = {
+  response_date: string;
+  service_area: string;
+};
+
+type InsightAreaTotals = {
+  crimes: number;
+  arrests: number;
+  calls: number;
+  total: number;
+};
+
+type InsightFinding = {
+  type: string;
+  text: string;
+};
+
+type InsightPayload = {
+  total_incidents: number;
+  total_crimes: number;
+  total_arrests: number;
+  total_calls: number;
+  arrest_rate: number;
+  area_analysis: Array<[string, InsightAreaTotals]>;
+  trending_crimes: TrendingCrime[];
+  safety_components: {
+    crime_severity_index: number;
+  };
+};
+
+type CachedCombinedPayload = {
+  payload: InsightPayload;
+  expires_at: number;
 };
 
 function dateOnly(value: string): string {
@@ -58,14 +94,29 @@ function sumBy<T>(rows: T[], getValue: (row: T) => number): number {
   return rows.reduce((total, row) => total + getValue(row), 0);
 }
 
+function percentageChange(current: number, previous: number): number {
+  if (previous <= 0) {
+    return current > 0 ? 100 : 0;
+  }
+  return ((current - previous) / previous) * 100;
+}
+
+function dateHourBucket(value: string): string | null {
+  const timePart = value.includes(" ") ? value.split(" ")[1] : value.includes("T") ? value.split("T")[1] : "";
+  if (!timePart) return null;
+  const hour = Number.parseInt(timePart.slice(0, 2), 10);
+  if (!Number.isFinite(hour) || hour < 0 || hour > 23) return null;
+  return hour.toString().padStart(2, "0");
+}
+
 function buildTrendingCrimes(
   crimeDailyRows: InsightsDailyDoc[],
   crimeTypeDailyRows: InsightsCrimeTypeDailyDoc[],
   crimeMaxDate: string,
 ): TrendingCrime[] {
-  const daysAvailable = crimeDailyRows.filter(
-    (row) => row.report_date <= crimeMaxDate && row.crimes > 0,
-  ).length;
+  const daysAvailable = new Set(
+    crimeDailyRows.filter((row) => row.report_date <= crimeMaxDate).map((row) => row.report_date),
+  ).size;
 
   if (daysAvailable >= 60) {
     const recentLowerBound = shiftDate(crimeMaxDate, -30);
@@ -124,36 +175,89 @@ function buildTrendingCrimes(
     .map(([type, recent]) => ({ type, recent, previous: null, change: null }));
 }
 
-function findings(insight: any): {
-  improvements: Array<{ type: string; text: string }>;
-  concerns: Array<{ type: string; text: string }>;
-  overview: Array<{ type: string; text: string }>;
+function findings(insight: InsightPayload): {
+  improvements: InsightFinding[];
+  concerns: InsightFinding[];
+  overview: InsightFinding[];
 } {
-  const output = { improvements: [] as any[], concerns: [] as any[], overview: [] as any[] };
+  const output: {
+    improvements: InsightFinding[];
+    concerns: InsightFinding[];
+    overview: InsightFinding[];
+  } = { improvements: [], concerns: [], overview: [] };
+
+  const safeAdd = (bucket: "improvements" | "concerns" | "overview", type: string, text: string) => {
+    if (!output[bucket].some((entry) => entry.text === text)) {
+      output[bucket].push({ type, text });
+    }
+  };
+
   if (insight.arrest_rate > 20) {
-    output.improvements.push({
-      type: "positive",
-      text: `Strong law enforcement presence with ${insight.arrest_rate.toFixed(1)}% arrest rate`,
-    });
+    safeAdd(
+      "improvements",
+      "positive",
+      `Strong law enforcement presence with ${insight.arrest_rate.toFixed(1)}% arrest rate`,
+    );
+  } else if (insight.arrest_rate < 12) {
+    safeAdd(
+      "concerns",
+      "alert",
+      `Low arrest conversion at ${insight.arrest_rate.toFixed(1)}% suggests follow-up pressure on open incidents`,
+    );
   }
-  if (insight.area_analysis.length > 0) {
-    const top = insight.area_analysis[0];
-    output.overview.push({
-      type: "info",
-      text: `${top[0]} area has highest activity with ${top[1].total} total incidents`,
-    });
+
+  if (Array.isArray(insight.trending_crimes)) {
+    const positiveMoves = insight.trending_crimes.filter((c) => typeof c.change === "number" && c.change <= -20);
+    const concerningMoves = insight.trending_crimes.filter((c) => typeof c.change === "number" && c.change >= 25);
+    for (const trend of positiveMoves.slice(0, 3)) {
+      safeAdd(
+        "improvements",
+        "positive",
+        `${trend.type} decreased ${Math.abs(trend.change).toFixed(0)}% in the last 30 days`,
+      );
+    }
+    for (const trend of concerningMoves.slice(0, 4)) {
+      safeAdd(
+        "concerns",
+        "alert",
+        `${trend.type} increased ${trend.change.toFixed(0)}% in the last 30 days`,
+      );
+    }
   }
-  const firstTrend = insight.trending_crimes.find((c: any) => typeof c.change === "number" && c.change > 30);
-  if (firstTrend) {
-    output.concerns.push({
-      type: "alert",
-      text: `${firstTrend.type} increased ${firstTrend.change.toFixed(0)}% in the last 30 days`,
-    });
+
+  if (Array.isArray(insight.area_analysis) && insight.area_analysis.length > 0) {
+    const [topArea, topTotals] = insight.area_analysis[0] as [string, InsightAreaTotals];
+    safeAdd(
+      "overview",
+      "info",
+      `${topArea} area has highest activity with ${topTotals.total} total incidents`,
+    );
   }
-  output.overview.push({
-    type: "info",
-    text: `Total of ${insight.total_incidents} incidents reported in analysis period`,
-  });
+
+  if (typeof insight.total_incidents === "number") {
+    safeAdd("overview", "info", `Total of ${insight.total_incidents} incidents reported in analysis period`);
+  }
+  if (typeof insight.total_calls === "number") {
+    safeAdd("overview", "info", `${insight.total_calls} calls for service logged in the active window`);
+  }
+  if ((insight.safety_components?.crime_severity_index ?? 0) > 30000) {
+    safeAdd(
+      "concerns",
+      "alert",
+      `Crime Severity Index of ${insight.safety_components.crime_severity_index.toFixed(0)} indicates elevated severity`,
+    );
+  }
+  if ((insight.safety_components?.crime_severity_index ?? 0) < 18000 && insight.total_crimes > 0) {
+    safeAdd(
+      "improvements",
+      "positive",
+      `Crime Severity Index at ${insight.safety_components.crime_severity_index.toFixed(0)} remains comparatively moderate`,
+    );
+  }
+
+  output.improvements = output.improvements.slice(0, 5);
+  output.concerns = output.concerns.slice(0, 5);
+  output.overview = output.overview.slice(0, 5);
   return output;
 }
 
@@ -207,6 +311,14 @@ export const getCombinedInsights = query({
           )
           .collect()) as InsightsDailyDoc[])
       : [];
+    const callRows = latestCall
+      ? ((await ctx.db
+          .query("calls_for_service")
+          .withIndex("by_response_date", (q) =>
+            q.gte("response_date", anchorCutoff(dateOnly(latestCall.response_date), days)),
+          )
+          .collect()) as InsightsCallDoc[])
+      : [];
 
     const crimeAreaRows = latestCrime
       ? ((await ctx.db
@@ -235,6 +347,20 @@ export const getCombinedInsights = query({
       const cur = area.get(row.service_area) ?? { crimes: 0, arrests: 0, calls: 0, total: 0 };
       cur.arrests += row.arrests;
       cur.total += row.arrests;
+      area.set(row.service_area, cur);
+    }
+    const callAreaRows = latestCall
+      ? ((await ctx.db
+          .query("insights_area_daily")
+          .withIndex("by_report_date", (q) =>
+            q.gte("report_date", anchorCutoff(dateOnly(latestCall.response_date), days)),
+          )
+          .collect()) as InsightsAreaDailyDoc[])
+      : [];
+    for (const row of callAreaRows) {
+      const cur = area.get(row.service_area) ?? { crimes: 0, arrests: 0, calls: 0, total: 0 };
+      cur.calls += row.calls;
+      cur.total += row.calls;
       area.set(row.service_area, cur);
     }
 
@@ -302,14 +428,27 @@ export const getCombinedInsights = query({
     const totalCrimes = sumBy(crimeDailyRows, (row) => row.crimes);
     const totalArrests = sumBy(arrestDailyRows, (row) => row.arrests);
     const totalCalls = sumBy(callDailyRows, (row) => row.calls);
-    const insight: any = {
+    const dailyCrimeRate = totalCrimes / Math.max(days, 1);
+    const dailyArrestRate = totalArrests / Math.max(days, 1);
+    const hourlyMap = new Map<string, number>();
+    for (let hour = 0; hour < 24; hour += 1) {
+      hourlyMap.set(hour.toString().padStart(2, "0"), 0);
+    }
+    for (const row of callRows) {
+      const hour = dateHourBucket(row.response_date);
+      if (!hour) continue;
+      hourlyMap.set(hour, (hourlyMap.get(hour) ?? 0) + 1);
+    }
+    const insight = {
       total_incidents: totalCrimes + totalArrests,
       total_crimes: totalCrimes,
       total_arrests: totalArrests,
       total_calls: totalCalls,
+      daily_crime_rate: Number(dailyCrimeRate.toFixed(1)),
+      daily_arrest_rate: Number(dailyArrestRate.toFixed(1)),
       arrest_rate: totalCrimes > 0 ? (totalArrests / totalCrimes) * 100 : 0,
       area_analysis: [...area.entries()].sort((a, b) => b[1].total - a[1].total).slice(0, 7),
-      hourly_pattern: [],
+      hourly_pattern: [...hourlyMap.entries()],
       high_risk_zips: [...zipScores.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10),
       trending_crimes: trendingCrimes,
       safety_score: Math.max(0, Math.min(100, ((Math.log10(Math.max(crimeSeverityIndex, 1)) - 2) / 3) * 100)),
@@ -319,7 +458,7 @@ export const getCombinedInsights = query({
         property_csi: Number(propertyCsi.toFixed(1)),
         recent_trend: 0,
         total_crimes: totalCrimes,
-        daily_rate: Number((totalCrimes / Math.max(days, 1)).toFixed(1)),
+        daily_rate: Number(dailyCrimeRate.toFixed(1)),
       },
       daily_combined: [...byDate.entries()].sort((a, b) => a[0].localeCompare(b[0])),
       key_findings: { improvements: [], concerns: [], overview: [] },
@@ -354,7 +493,7 @@ export const getMultiPeriodInsights = query({
         .query("stats_cache")
         .withIndex("by_cache_key", (q) => q.eq("cache_key", "combined:90"))
         .unique(),
-    ])) as Array<{ payload: any; expires_at: number } | null>;
+    ])) as Array<CachedCombinedPayload | null>;
     const fallback = async (days: 30 | 60 | 90) => {
       const cache = await ctx.db
         .query("stats_cache")
@@ -367,6 +506,8 @@ export const getMultiPeriodInsights = query({
         total_crimes: 0,
         total_arrests: 0,
         total_calls: 0,
+        daily_crime_rate: 0,
+        daily_arrest_rate: 0,
         arrest_rate: 0,
         area_analysis: [],
         hourly_pattern: [],
@@ -381,18 +522,38 @@ export const getMultiPeriodInsights = query({
     const r30 = d30?.payload ?? (await fallback(30));
     const r60 = d60?.payload ?? (await fallback(60));
     const r90 = d90?.payload ?? (await fallback(90));
-    const byPeriod: Record<number, any> = { 30: r30, 60: r60, 90: r90 };
+    const byPeriod: Record<number, typeof r30> = { 30: r30, 60: r60, 90: r90 };
+    byPeriod[30].daily_crime_rate = byPeriod[30].daily_crime_rate ?? byPeriod[30]?.safety_components?.daily_rate ?? 0;
+    byPeriod[60].daily_crime_rate = byPeriod[60].daily_crime_rate ?? byPeriod[60]?.safety_components?.daily_rate ?? 0;
+    byPeriod[90].daily_crime_rate = byPeriod[90].daily_crime_rate ?? byPeriod[90]?.safety_components?.daily_rate ?? 0;
+    byPeriod[30].daily_arrest_rate = byPeriod[30].daily_arrest_rate ?? byPeriod[30].total_arrests / 30;
+    byPeriod[60].daily_arrest_rate = byPeriod[60].daily_arrest_rate ?? byPeriod[60].total_arrests / 60;
+    byPeriod[90].daily_arrest_rate = byPeriod[90].daily_arrest_rate ?? byPeriod[90].total_arrests / 90;
+    byPeriod[30].crime_rate_trend = percentageChange(byPeriod[30].daily_crime_rate, byPeriod[60].daily_crime_rate);
+    byPeriod[60].crime_rate_trend = percentageChange(byPeriod[60].daily_crime_rate, byPeriod[90].daily_crime_rate);
+    const ninetyDaily = Array.isArray(byPeriod[90].daily_combined)
+      ? byPeriod[90].daily_combined
+      : [];
+    if (ninetyDaily.length >= 30) {
+      const recent30 = ninetyDaily.slice(-30);
+      const priorWindow = ninetyDaily.slice(0, Math.max(0, ninetyDaily.length - 30));
+      const recentRate =
+        recent30.reduce((total: number, row: [string, { crimes: number }]) => total + (row[1]?.crimes ?? 0), 0) /
+        Math.max(recent30.length, 1);
+      const priorRate =
+        priorWindow.reduce((total: number, row: [string, { crimes: number }]) => total + (row[1]?.crimes ?? 0), 0) /
+        Math.max(priorWindow.length, 1);
+      byPeriod[90].crime_rate_trend = percentageChange(recentRate, priorRate);
+    } else {
+      byPeriod[90].crime_rate_trend = 0;
+    }
     byPeriod[30].csi_trend =
       r60.safety_components.crime_severity_index > 0
-        ? ((r30.safety_components.crime_severity_index - r60.safety_components.crime_severity_index) /
-            r60.safety_components.crime_severity_index) *
-          100
+        ? percentageChange(r30.safety_components.crime_severity_index, r60.safety_components.crime_severity_index)
         : 0;
     byPeriod[60].csi_trend =
       r90.safety_components.crime_severity_index > 0
-        ? ((r60.safety_components.crime_severity_index - r90.safety_components.crime_severity_index) /
-            r90.safety_components.crime_severity_index) *
-          100
+        ? percentageChange(r60.safety_components.crime_severity_index, r90.safety_components.crime_severity_index)
         : 0;
     byPeriod[90].csi_trend = r90.safety_components.recent_trend;
     return byPeriod;
