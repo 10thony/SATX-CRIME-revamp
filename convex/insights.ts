@@ -139,6 +139,12 @@ function dateHourBucket(value: string): string | null {
   return hour.toString().padStart(2, "0");
 }
 
+function callHourSampleLimit(days: number): number {
+  if (days <= 30) return 8000;
+  if (days <= 60) return 12000;
+  return 16000;
+}
+
 function buildTrendingCrimes(
   crimeDailyRows: InsightsDailyDoc[],
   crimeTypeDailyRows: InsightsCrimeTypeDailyDoc[],
@@ -350,9 +356,12 @@ export const getCombinedInsights = query({
       ? ((await ctx.db
           .query("calls_for_service")
           .withIndex("by_response_date", (q) =>
-            q.gte("response_date", anchorCutoff(dateOnly(latestCall.response_date), days)),
+            q
+              .gte("response_date", anchorCutoff(dateOnly(latestCall.response_date), days))
+              .lte("response_date", latestCall.response_date),
           )
-          .collect()) as InsightsCallDoc[])
+          .order("desc")
+          .take(callHourSampleLimit(days))) as InsightsCallDoc[])
       : [];
 
     const crimeAreaRows = latestCrime

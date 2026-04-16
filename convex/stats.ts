@@ -35,6 +35,11 @@ type CallDoc = {
   weekday?: string;
 };
 
+type InsightsDailyDoc = {
+  report_date: string;
+  calls: number;
+};
+
 type ZipBoundaryDoc = {
   zip_code: string;
   properties: Record<string, unknown>;
@@ -148,6 +153,12 @@ function buildCrimeZipCounts(rows: CrimeDoc[]): [string, number][] {
     zipCounts.set(zipCode, (zipCounts.get(zipCode) ?? 0) + 1);
   }
   return [...zipCounts.entries()].sort((a, b) => b[1] - a[1]);
+}
+
+function callStatsSampleLimit(days: number): number {
+  if (days <= 30) return 8000;
+  if (days <= 60) return 12000;
+  return 16000;
 }
 
 export const getCrimeStats = query({
@@ -392,10 +403,18 @@ export const getCallsStats = query({
     }
     const anchor = dateOnly(latest.response_date);
     const cutoff = daysBackFromAnchor(anchor, days);
-    const rows = (await ctx.db
-      .query("calls_for_service")
-      .withIndex("by_response_date", (q) => q.gte("response_date", cutoff))
-      .collect()) as CallDoc[];
+    const [dailyRows, rows] = await Promise.all([
+      ctx.db
+        .query("insights_daily")
+        .withIndex("by_report_date", (q) => q.gte("report_date", cutoff).lte("report_date", anchor))
+        .collect() as Promise<InsightsDailyDoc[]>,
+      ctx.db
+        .query("calls_for_service")
+        .withIndex("by_response_date", (q) => q.gte("response_date", cutoff).lte("response_date", latest.response_date))
+        .order("desc")
+        .take(callStatsSampleLimit(days)) as Promise<CallDoc[]>,
+    ]);
+    const totalCalls = dailyRows.reduce((sum, row) => sum + (row.calls ?? 0), 0);
     const validResponseSeconds = rows
       .map((row) => row.response_seconds ?? 0)
       .filter((v2) => v2 > 0);
@@ -409,7 +428,7 @@ export const getCallsStats = query({
               10,
           ) / 10;
     return {
-      total_calls: rows.length,
+      total_calls: totalCalls,
       emergency_calls: rows.filter((row) => row.call_type === "Emergency").length,
       calls_by_problem: countBy(rows, (row) => row.problem).slice(0, 10),
       calls_by_priority: countBy(rows, (row) => row.priority),
@@ -419,9 +438,9 @@ export const getCallsStats = query({
         rows.filter((row) => row.postal_code && row.postal_code !== "Unknown"),
         (row) => row.postal_code ?? "Unknown",
       ).slice(0, 10),
-      daily_trend: countBy(rows, (row) => dateOnly(row.response_date)).sort((a, b) =>
-        a[0].localeCompare(b[0]),
-      ),
+      daily_trend: dailyRows
+        .map((row) => [row.report_date, row.calls] as [string, number])
+        .sort((a, b) => a[0].localeCompare(b[0])),
       avg_response_minutes: avgResponse,
       calls_by_disposition: countBy(
         rows.filter((row) => (row.disposition_type ?? "").length > 0),
